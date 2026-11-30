@@ -773,6 +773,18 @@ public class HabitService {
 		return habits.streak(userId).map(r -> new Streak(displayStreak(r, today), r.longestStreak())).orElse(new Streak(0, 0));
 	}
 
+	/** 체크인한 날 수 (첫 제출 = {@code daily_checkin} 한 줄) — 업적 (D-98). */
+	@Transactional(readOnly = true)
+	public int checkinDayCount(long userId) {
+		return habits.checkinDayCount(userId);
+	}
+
+	/** 출석한 날 수 (전체) — 업적 (D-98). */
+	@Transactional(readOnly = true)
+	public int attendanceCount(long userId) {
+		return habits.attendanceCount(userId);
+	}
+
 	@Transactional(readOnly = true)
 	public List<LocalDate> attendedDays(long userId, LocalDate from, LocalDate to) {
 		return habits.attendedDays(userId, from, to);

@@ -44,6 +44,9 @@
 -- v1.14 2026-11-26 (API 명세 v11 — 월간 배지, 결정 D-96, 제안서 docs/제안/2026-11-26-퀘스트-월간배지.md)
 --   * quest.user_month 새로: 사용자 · 월 1줄 — 그달 퀘스트 완료 수(카운터) · 배지 받은 시각(한 번만, 트리거)
 --   * 선물 출처 QUEST_MONTHLY (성실볼만 — 골드 없어 원장 사유는 없음)
+-- v1.15 2026-11-29 (API 명세 v12 — 업적 · 칭호 1차, 결정 D-98, 제안서 docs/제안/2026-11-29-업적-칭호-1차.md)
+--   * quest.achievement_def(업적 마스터) · quest.achievement_stage(단계 — 기준값 · 칭호 · 골드) · quest.user_achievement(받은 단계, 바꾸지 않음)
+--   * 원장 사유 · 선물 출처 QUEST_ACHIEVEMENT (업적 골드는 선물함으로, D-89). 칭호 테이블은 없음 — 칭호는 단계에 붙어 있다
 -- 설계 문서: 04_논리물리모델.md (v1.7 반영 전)
 -- MVP 밖 구성요소(결제, 수치 변경 이력, AI 기억·호출 로그)는 schema_later.sql (이 파일 다음에 적용)
 --
@@ -512,7 +515,8 @@ INSERT INTO wallet.ledger_reason (code, direction, description) VALUES
  ('ADJUST','CREDIT','운영 보정 (지급·환불)'),
  ('ADJUST','DEBIT','운영 보정 (회수)'),
  ('QUEST_DAILY','CREDIT','일일 퀘스트 완료'),    -- v1.11, ref_id = gift.gift.id (v1.13)
- ('QUEST_WEEKLY','CREDIT','주간 퀘스트 완료');   -- v1.12, ref_id = gift.gift.id (v1.13)
+ ('QUEST_WEEKLY','CREDIT','주간 퀘스트 완료'),   -- v1.12, ref_id = gift.gift.id (v1.13)
+ ('QUEST_ACHIEVEMENT','CREDIT','업적 달성 골드');   -- v1.15, ref_id = gift.gift.id
 
 CREATE TABLE wallet.wallet_ledger (
   id             BIGINT       GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
@@ -980,6 +984,43 @@ END $$ LANGUAGE plpgsql;
 CREATE TRIGGER tg_user_month_badge_fixed BEFORE UPDATE ON quest.user_month
   FOR EACH ROW EXECUTE FUNCTION quest.forbid_badge_change();
 
+-- 업적 (v1.15, D-98): 1회성 · 단계형. 기준값은 다른 모듈 기록에서 다시 센다 (카운터 없음 — 이 기능 전 기록도 인정)
+--  * 지금 값 ≥ 기준값인 단계를 모두 user_achievement에 넣는다 (앞 단계를 먼저 받아야 하는 구조 아님)
+--  * 칭호는 단계에 붙어 있고 받으면 바로 내 것. 표시 칭호 = 가장 최근에 받은 단계의 칭호 (D-83, 칭호 테이블 없음)
+--  * 골드가 있는 단계는 선물 1줄 (gift, QUEST_ACHIEVEMENT, source_ref = user_achievement.id)
+CREATE TABLE quest.achievement_def (
+  code        TEXT         PRIMARY KEY,
+  name        VARCHAR(30)  NOT NULL,
+  sort_order  SMALLINT     NOT NULL UNIQUE,
+  is_active   BOOLEAN      NOT NULL DEFAULT true     -- 지우지 않고 끈다 (원칙 7)
+);
+CREATE TABLE quest.achievement_stage (
+  achievement_code  TEXT         NOT NULL REFERENCES quest.achievement_def(code),
+  stage             SMALLINT     NOT NULL CHECK (stage >= 1),
+  threshold         INT          NOT NULL CHECK (threshold >= 1),
+  title             VARCHAR(20)  NOT NULL UNIQUE,            -- 칭호는 서로 다르게
+  reward_gold       INT          NOT NULL DEFAULT 0 CHECK (reward_gold >= 0),
+  PRIMARY KEY (achievement_code, stage)
+);
+CREATE TABLE quest.user_achievement (
+  id                BIGINT       GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  user_id           BIGINT       NOT NULL REFERENCES identity.users(id),
+  achievement_code  TEXT         NOT NULL,
+  stage             SMALLINT     NOT NULL,
+  achieved_at       TIMESTAMPTZ  NOT NULL DEFAULT now(),
+  CONSTRAINT uq_user_achievement UNIQUE (user_id, achievement_code, stage),   -- 같은 단계는 한 번만
+  CONSTRAINT fk_user_achievement_stage FOREIGN KEY (achievement_code, stage)
+    REFERENCES quest.achievement_stage (achievement_code, stage)
+);
+CREATE INDEX ix_user_achievement_recent ON quest.user_achievement (user_id, achieved_at DESC, id DESC);   -- 표시 칭호
+-- 받은 단계는 기록이라 바꾸지 않는다 (받은 시각도 — 표시 칭호가 그 시각으로 정해짐)
+CREATE FUNCTION quest.forbid_achievement_change() RETURNS trigger AS $$
+BEGIN
+  RAISE EXCEPTION 'user_achievement % cannot change', OLD.id USING ERRCODE = 'check_violation';
+END $$ LANGUAGE plpgsql;
+CREATE TRIGGER tg_user_achievement_fixed BEFORE UPDATE ON quest.user_achievement
+  FOR EACH ROW EXECUTE FUNCTION quest.forbid_achievement_change();
+
 -- =====================================================================
 -- gift (v1.13) — 쓰기 · 읽기: 선물함 모듈 (결정 D-89)
 --  * 퀘스트 계열 보상(일일 · 주간 · 이후 월간 · 업적 · 깜짝)은 지갑 · 가방에 바로 넣지 않고 여기에 1줄 → 사용자가 받을 때 지급
@@ -995,13 +1036,14 @@ CREATE TABLE gift.gift_source (
 INSERT INTO gift.gift_source (code, description) VALUES
  ('QUEST_DAILY','일일 퀘스트 완료'),
  ('QUEST_WEEKLY','주간 퀘스트 완료'),
- ('QUEST_MONTHLY','월간 배지 (성실볼)');   -- v1.14, source_ref = quest.user_month.id
+ ('QUEST_MONTHLY','월간 배지 (성실볼)'),   -- v1.14, source_ref = quest.user_month.id
+ ('QUEST_ACHIEVEMENT','업적 달성 골드');   -- v1.15, source_ref = quest.user_achievement.id
 
 CREATE TABLE gift.gift (
   id             BIGINT       GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
   user_id        BIGINT       NOT NULL REFERENCES identity.users(id),
   source_code    TEXT         NOT NULL REFERENCES gift.gift_source(code),
-  source_ref     VARCHAR(64)  NOT NULL,                -- QUEST_DAILY · QUEST_WEEKLY → quest.user_quest.id / QUEST_MONTHLY → quest.user_month.id
+  source_ref     VARCHAR(64)  NOT NULL,                -- QUEST_DAILY · QUEST_WEEKLY → quest.user_quest.id / QUEST_MONTHLY → quest.user_month.id / QUEST_ACHIEVEMENT → quest.user_achievement.id
   title          VARCHAR(40)  NOT NULL,                -- 만들 때 고정 (퀘스트 제목 등)
   gold           INT          NOT NULL DEFAULT 0 CHECK (gold >= 0),
   item_code      TEXT         NULL REFERENCES shop.shop_item(code),

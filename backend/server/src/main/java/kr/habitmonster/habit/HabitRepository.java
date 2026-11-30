@@ -115,6 +115,16 @@ class HabitRepository {
 			.param(userId).query(StreakRow.class).optional();
 	}
 
+	int checkinDayCount(long userId) {
+		return db.sql("select count(*) from habit.daily_checkin where user_id = ?").param(userId).query(Integer.class)
+			.single();
+	}
+
+	int attendanceCount(long userId) {
+		return db.sql("select count(*) from habit.attendance where user_id = ?").param(userId).query(Integer.class)
+			.single();
+	}
+
 	/** {@code from} ~ {@code to}(포함) 사이 출석한 날 (통계, 4-4). */
 	List<LocalDate> attendedDays(long userId, LocalDate from, LocalDate to) {
 		return db.sql("""
