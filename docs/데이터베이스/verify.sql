@@ -17,6 +17,7 @@
 -- v1.13: 선물함 (gift — 출처당 1줄 · 빈 선물 · 내용 수정 · 받음 되돌리기 금지 · 받기 = 원장(ref = 선물 id) · 볼 선물 → 가방 대사 · 권한).
 --        퀘스트 골드는 선물을 거쳐 적립되므로 v1.11 · v1.12 검사의 "완료 + 원장 적립"을 "완료"만으로 바꾸고 적립은 gift 검사로 옮김
 -- v1.14: 월간 배지 (user_month 사용자 · 월 1줄 · 1일만 · 음수 불가 · 배지 시각 한 번만) · 선물 출처 QUEST_MONTHLY · 설정 2개
+-- v1.15: 업적 (시드 10종 · 28단계 · 기준값 순서 · 도감 = 종 수 · 받은 단계 한 번만 · 수정 금지 · 업적 골드 선물) · QUEST_ACHIEVEMENT
 -- =====================================================================
 CREATE TEMP TABLE _result (id text, ok boolean, note text);
 
@@ -63,7 +64,9 @@ INSERT INTO _cross_fk_expected VALUES
  -- v1.13
  ('gift.gift','identity.users'), ('gift.gift','shop.shop_item'),
  -- v1.14
- ('quest.user_month','identity.users');
+ ('quest.user_month','identity.users'),
+ -- v1.15
+ ('quest.user_achievement','identity.users');
 -- schema_later.sql을 적용한 DB라면 그 블록의 FK도 허용 목록에 포함
 INSERT INTO _cross_fk_expected
 SELECT * FROM (VALUES
@@ -78,7 +81,7 @@ JOIN pg_class t ON t.oid = c.conrelid JOIN pg_namespace tn ON tn.oid = t.relname
 JOIN pg_class r ON r.oid = c.confrelid JOIN pg_namespace rn ON rn.oid = r.relnamespace
 WHERE c.contype = 'f' AND t.relnamespace <> r.relnamespace;
 INSERT INTO _result
-SELECT 'S-1 스키마 간 FK = 허용 목록과 일치 (MVP 24쌍, 나중 블록 포함 29쌍 — v1.14)',
+SELECT 'S-1 스키마 간 FK = 허용 목록과 일치 (MVP 25쌍, 나중 블록 포함 30쌍 — v1.15)',
        NOT EXISTS (SELECT * FROM _cross_fk_actual EXCEPT SELECT * FROM _cross_fk_expected)
        AND NOT EXISTS (SELECT * FROM _cross_fk_expected EXCEPT SELECT * FROM _cross_fk_actual),
        (SELECT count(*) FROM _cross_fk_actual) || '쌍';
@@ -865,8 +868,8 @@ SELECT 'S-34 원장 QUEST_* = 받은 선물 (ref = 선물 id · 같은 금액, �
                    AND NOT EXISTS (SELECT 1 FROM gift.gift g
                                    WHERE g.source_code = l.reason_code AND g.id::text = l.ref_id AND g.claimed_at IS NOT NULL)), '';
 INSERT INTO _result
-SELECT 'S-36 선물 출처 시드 (QUEST_DAILY · QUEST_WEEKLY v1.13 · QUEST_MONTHLY v1.14)',
-       (SELECT string_agg(code, ',' ORDER BY code) FROM gift.gift_source) = 'QUEST_DAILY,QUEST_MONTHLY,QUEST_WEEKLY', '';
+SELECT 'S-36 선물 출처 시드 (QUEST_DAILY · QUEST_WEEKLY v1.13 · QUEST_MONTHLY v1.14 · QUEST_ACHIEVEMENT v1.15)',
+       (SELECT string_agg(code, ',' ORDER BY code) FROM gift.gift_source) = 'QUEST_ACHIEVEMENT,QUEST_DAILY,QUEST_MONTHLY,QUEST_WEEKLY', '';
 
 -- ---------- v1.14 월간 배지 ----------
 SELECT pg_temp.expect_ok  ('v1.14 이번 달 줄 (시작값 = 그달 기존 완료 수)',
@@ -896,6 +899,51 @@ INSERT INTO _result
 SELECT 'S-37 설정값 v1.14 (월간 목표 20 · 성실볼 1)',
        (SELECT value FROM config.balance_config WHERE key = 'quest_monthly_target') = '20'::jsonb
    AND (SELECT value FROM config.balance_config WHERE key = 'quest_monthly_ball_reward') = '1'::jsonb, '';
+
+-- ---------- v1.15 업적 ----------
+INSERT INTO _result
+SELECT 'S-38 업적 시드 v1.15 (10종 · 28단계 · 골드 합 370 = 체크인 160 + 도감 210)',
+       (SELECT count(*) FROM quest.achievement_def WHERE is_active) = 10
+   AND (SELECT count(*) FROM quest.achievement_stage) = 28
+   AND (SELECT sum(reward_gold) FROM quest.achievement_stage) = 370
+   AND (SELECT sum(reward_gold) FROM quest.achievement_stage WHERE achievement_code NOT IN ('CHECKIN_DAYS','DEX_COUNT')) = 0, '';
+INSERT INTO _result
+SELECT 'S-39 업적마다 단계는 1부터 빈틈 없이, 기준값은 단계 순서대로 커짐', count(*) = 0, coalesce(string_agg(achievement_code, ','), '')
+FROM (SELECT achievement_code, stage, threshold,
+             row_number() OVER w AS rn, lag(threshold) OVER w AS prev
+      FROM quest.achievement_stage WINDOW w AS (PARTITION BY achievement_code ORDER BY stage)) x
+WHERE stage <> rn OR threshold <= prev;
+INSERT INTO _result
+SELECT 'S-40 도감 업적 마지막 단계 = 전 종 수 (종을 바꾸면 시드도 같이)',
+       (SELECT max(threshold) FROM quest.achievement_stage WHERE achievement_code = 'DEX_COUNT')
+       = (SELECT count(*) FROM monster.monster_species), '';
+INSERT INTO _result
+SELECT 'S-41 업적 마스터마다 단계가 있고, 단계 없는 업적 없음', count(*) = 0, coalesce(string_agg(d.code, ','), '')
+FROM quest.achievement_def d WHERE NOT EXISTS (SELECT 1 FROM quest.achievement_stage s WHERE s.achievement_code = d.code);
+SELECT pg_temp.expect_fail('v1.15 칭호 이름 겹침 불가',
+  $$INSERT INTO quest.achievement_stage (achievement_code, stage, threshold, title) VALUES ('ATTEND_DAYS',5,500,'첫 기록')$$);
+SELECT pg_temp.expect_ok  ('v1.15 받은 단계 기록 (지난 기록으로 1 · 2단계 한꺼번에)',
+  $$INSERT INTO quest.user_achievement (user_id, achievement_code, stage) VALUES (1,'CHECKIN_DAYS',1), (1,'CHECKIN_DAYS',2)$$);
+SELECT pg_temp.expect_fail('v1.15 같은 단계 두 번 불가',
+  $$INSERT INTO quest.user_achievement (user_id, achievement_code, stage) VALUES (1,'CHECKIN_DAYS',1)$$);
+SELECT pg_temp.expect_fail('v1.15 없는 단계 불가 (업적 · 단계 복합 FK)',
+  $$INSERT INTO quest.user_achievement (user_id, achievement_code, stage) VALUES (1,'CHECKIN_DAYS',5)$$);
+SELECT pg_temp.expect_fail('v1.15 받은 시각 바꾸기 불가 (트리거 — 표시 칭호가 이 시각으로 정해짐)',
+  $$UPDATE quest.user_achievement SET achieved_at = now() + interval '1 day' WHERE user_id = 1 AND achievement_code = 'CHECKIN_DAYS'$$);
+SELECT pg_temp.expect_ok  ('v1.15 골드 있는 단계 → 선물 (출처 QUEST_ACHIEVEMENT, 출처 번호 = user_achievement.id)',
+  $$INSERT INTO gift.gift (user_id, source_code, source_ref, title, gold)
+    SELECT 1, 'QUEST_ACHIEVEMENT', a.id::text, '업적: 기록하는 모험가', 20 FROM quest.user_achievement a
+    WHERE a.user_id = 1 AND a.achievement_code = 'CHECKIN_DAYS' AND a.stage = 2$$);
+SELECT pg_temp.expect_fail('v1.15 같은 단계 선물 두 번 불가 (선물 UNIQUE)',
+  $$INSERT INTO gift.gift (user_id, source_code, source_ref, title, gold)
+    SELECT 1, 'QUEST_ACHIEVEMENT', a.id::text, '업적: 기록하는 모험가', 20 FROM quest.user_achievement a
+    WHERE a.user_id = 1 AND a.achievement_code = 'CHECKIN_DAYS' AND a.stage = 2$$);
+SELECT pg_temp.expect_ok  ('v1.15 업적 선물 받기 → 원장 QUEST_ACHIEVEMENT (ref_id = 선물 id)',
+  $$UPDATE gift.gift SET claimed_at = now() WHERE user_id = 1 AND source_code = 'QUEST_ACHIEVEMENT';
+    UPDATE wallet.wallet SET balance = balance + 20 WHERE user_id = 1;
+    INSERT INTO wallet.wallet_ledger (user_id, amount, balance_after, reason_code, ref_id)
+    SELECT 1, g.gold, w.balance, g.source_code, g.id::text FROM wallet.wallet w, gift.gift g
+    WHERE w.user_id = 1 AND g.user_id = 1 AND g.source_code = 'QUEST_ACHIEVEMENT'$$);
 
 -- ---------- api: 중복 요청 방지 키 (v1.7) ----------
 SELECT pg_temp.expect_ok  ('v1.7 키 등록 (처리 중)',
@@ -955,6 +1003,8 @@ SELECT 'S-31 app_core는 quest 읽기·쓰기 가능, app_ai는 못 봄 (v1.11)'
        has_table_privilege('app_core','quest.user_quest','INSERT')
    AND has_table_privilege('app_core','quest.user_quest','UPDATE')
    AND has_table_privilege('app_core','quest.quest_def','SELECT')
+   AND has_table_privilege('app_core','quest.user_achievement','INSERT')   -- v1.15
+   AND has_table_privilege('app_core','quest.achievement_stage','SELECT')
    AND NOT has_schema_privilege('app_ai','quest','USAGE'), '';
 INSERT INTO _result
 SELECT 'S-35 app_core는 gift 읽기·쓰기 가능, app_ai는 못 봄 (v1.13)',

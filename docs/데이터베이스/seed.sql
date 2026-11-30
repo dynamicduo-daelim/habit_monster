@@ -11,6 +11,7 @@
 -- v1.12 2026-11-25: 주간 퀘스트 3개 · quest_weekly_rate_threshold (API 명세 v9)
 -- v1.13 2026-11-26: 바뀐 것 없음 — 선물 출처 코드(gift.gift_source)는 원장 사유처럼 schema.sql에 있다 (API 명세 v10, D-89)
 -- v1.14 2026-11-26: 월간 배지 quest_monthly_target 20 · quest_monthly_ball_reward 1 (API 명세 v11, D-96)
+-- v1.15 2026-11-29: 업적 10종 · 단계 28개(칭호 · 골드) quest.achievement_def · achievement_stage (API 명세 v12, D-102)
 -- =====================================================================
 
 -- 카테고리 (HTML CATS)
@@ -436,4 +437,47 @@ INSERT INTO quest.quest_def (code, kind, title, target_count, reward_gold, sort_
  ('WEEKLY_ATTEND',     'WEEKLY','주 4일 출석',              4, 5, 11),   -- v1.12, 기획 4-2
  ('WEEKLY_GOOD_DAYS',  'WEEKLY','성실도 80% 이상인 날 2일',  2, 5, 12),
  ('WEEKLY_CATEGORIES', 'WEEKLY','카테고리 3곳 체크인',       3, 5, 13);
+
+-- 업적 1차 (v1.15, 기획 4-6 · 제안서 docs/제안/2026-11-29-업적-칭호-1차.md) — 칭호 이름 [가정]
+-- 골드는 체크인 · 도감만 (기획 4-6: 칭호 중심, 큰 마일스톤에만 골드). 도감 마지막 단계 = 전 종(28) — 종을 바꾸면 같이 (verify)
+INSERT INTO quest.achievement_def (code, name, sort_order) VALUES
+ ('CHECKIN_DAYS',   '체크인 누적 일수',  1),
+ ('ATTEND_DAYS',    '출석 누적 일수',    2),
+ ('PET_COUNT',      '쓰다듬기 누적',     3),
+ ('PLAY_COUNT',     '놀아주기 누적',     4),
+ ('DRAG_COUNT',     '끌어 옮기기 누적',  5),
+ ('DEX_COUNT',      '도감 수집',         6),
+ ('QUEST_DONE',     '퀘스트 누적 완료',  7),
+ ('MONTHLY_BADGES', '월간 배지 수집',    8),
+ ('PERFECT_DAY',    '완벽한 하루',       9),
+ ('PERFECT_WEEK',   '완벽한 한 주',     10);
+INSERT INTO quest.achievement_stage (achievement_code, stage, threshold, title, reward_gold) VALUES
+ ('CHECKIN_DAYS',  1,   1, '첫 기록',          0),
+ ('CHECKIN_DAYS',  2,   7, '기록하는 모험가', 20),
+ ('CHECKIN_DAYS',  3,  30, '꾸준한 기록가',   40),
+ ('CHECKIN_DAYS',  4, 100, '기록의 달인',    100),
+ ('ATTEND_DAYS',   1,   7, '단골 손님',        0),
+ ('ATTEND_DAYS',   2,  30, '필드 지킴이',      0),
+ ('ATTEND_DAYS',   3, 100, '필드의 주인',      0),
+ ('ATTEND_DAYS',   4, 365, '일 년의 동반자',   0),
+ ('PET_COUNT',     1,  10, '다정한 손길',      0),
+ ('PET_COUNT',     2,  50, '쓰다듬기 전문가',  0),
+ ('PET_COUNT',     3, 200, '쓰다듬기 명인',    0),
+ ('PLAY_COUNT',    1,  10, '놀이 친구',        0),
+ ('PLAY_COUNT',    2,  50, '놀이 대장',        0),
+ ('PLAY_COUNT',    3, 200, '놀이의 달인',      0),
+ ('DRAG_COUNT',    1,  20, '필드 정리꾼',      0),
+ ('DRAG_COUNT',    2, 100, '필드 설계사',      0),
+ ('DEX_COUNT',     1,   5, '새내기 수집가',   20),
+ ('DEX_COUNT',     2,  10, '열정 수집가',     30),
+ ('DEX_COUNT',     3,  20, '베테랑 수집가',   60),
+ ('DEX_COUNT',     4,  28, '도감 마스터',    100),
+ ('QUEST_DONE',    1,  50, '퀘스트 해결사',    0),
+ ('QUEST_DONE',    2, 200, '퀘스트 마스터',    0),
+ ('MONTHLY_BADGES',1,   1, '첫 배지',          0),
+ ('MONTHLY_BADGES',2,   3, '배지 수집가',      0),
+ ('MONTHLY_BADGES',3,   6, '반년의 성실',      0),
+ ('MONTHLY_BADGES',4,  12, '일 년의 성실',     0),
+ ('PERFECT_DAY',   1,   1, '완벽한 하루',      0),
+ ('PERFECT_WEEK',  1,   1, '완벽한 한 주',     0);
 -- memory_prompt_max_items는 schema_later.sql C 블록 (v1.2)

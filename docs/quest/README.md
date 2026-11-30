@@ -15,7 +15,7 @@
 | 3.5 | [3.5-선물함.md](3.5-선물함.md) | 퀘스트 계열 보상을 선물함으로 (받기 · 모두 받기), 2 · 3단계 자동 지급을 바꿈. 4단계보다 먼저 (D-89) | 서버 끝(11-26) — 명세 v10 · DB v1.13 · Supabase · 로컬 DB 적용 · 서버 · 테스트 8개(전체 245) · 배포(PR #27). 남은 것: 앱 |
 | 4 | [4-월간배지.md](4-월간배지.md) | 20개 완료 → 배지 + 성실볼(**선물함으로**) · `GET /quests/badges`. 3.5단계 뒤 | 서버 끝(11-26) — 명세 v11 · DB v1.14 · Supabase · 로컬 DB 적용 · 서버 · 테스트 9개(전체 254). D-96 카운터 · 볼 1개. 남은 것: 배포 · 앱 |
 | — | | **여기까지 1차** | |
-| 5 | [5-업적-칭호-1차.md](5-업적-칭호-1차.md) | 업적 일부 + `displayTitle`(최근 1개 자동) | |
+| 5 | [5-업적-칭호-1차.md](5-업적-칭호-1차.md) | 업적 10종 + `displayTitle`(최근 1개 자동) | 서버 끝(11-30) — 명세 v12 · DB v1.15(11-29, D-102) · Supabase · 로컬 DB 적용 · 서버 · 테스트 13개(전체 272). 남은 것: 배포 · 앱 |
 | 6 | [6-깜짝퀘스트.md](6-깜짝퀘스트.md) | 하루 1 · 주 3 · 3G, `Dice` 한 번 굴려 저장 | |
 | 7 | [7-조건깜짝퀘스트.md](7-조건깜짝퀘스트.md) | 기록 추가(상호작용 시각 · 파트너 이력 · 포획 실패) + 트리거 12종 | |
 | 8 | [8-업적-나머지.md](8-업적-나머지.md) | 5단계에서 뺀 업적 | |
@@ -37,6 +37,7 @@
 | 퀘스트 진행을 올리는 방식 | 직접 호출 대신 **Spring 이벤트**(`publishEvent` → `@EventListener`), **동기 · 같은 트랜잭션** | D-85 |
 | 잠금 순서 | **`gift(받기만) → habit_user → goal_user → monster_user → inventory → wallet → quest`** — 퀘스트는 항상 지갑을 먼저 잠근다 (D-85의 "퀘스트 → 지갑"은 체크인 경로 때문에 지킬 수 없어 바꿈). gift는 v1.13 (D-89) | D-87 · D-89 |
 | 칭호 표시 | 최근 획득 1개 자동 | D-83 |
+| 업적 | 기록에서 **다시 세기**(카운터 없음, 이 기능 전 기록 인정) · 칭호 바로 + 골드 선물함(`QUEST_ACHIEVEMENT`) · 완벽한 하루 · 한 주는 잠긴 퀘스트 빼고 · 칭호 테이블 없음 | D-102 |
 | 주간 진행도 | 알림 · 조회 때마다 이번 주 기록에서 다시 계산 (내려가지 않음) — 일일은 알림마다 +1 | D-88 |
 | 보상 지급 | 사용자가 직접 한 요청의 결과로 보이는 보상(체크인 · 레벨업 · 기간 보너스 · 목표 · 탐색 중복)은 **즉시**, 퀘스트 계열(일일 · 주간 · 월간 · 업적 · 깜짝)은 **선물함 → 받기**. 잠금 순서에 `gift` 추가 예정 (퀘스트 경로는 `… → wallet → quest → gift`에 새 행만, 받기는 `gift → inventory → wallet` — 스키마 v1.13 원칙 3-1) | D-89 |
 
@@ -46,11 +47,12 @@
 
 | 이벤트 | 보내는 곳 | 언제 | 받는 곳 (단계) |
 | --- | --- | --- | --- |
-| `checkin.CheckinSubmitted(userId, businessDate)` | `CheckinService.submit` 끝 (지갑 잠근 뒤) | 첫 제출만 (PUT 아님) | `DAILY_CHECKIN` (2) · 주간 다시 계산 (3) · 업적 (5) |
-| `monster.AffectionGiven(userId, userMonsterId, action, businessDate)` | `MonsterService.affection` | 기록이 들어갔을 때만 (409 · DRAG 두 번째는 안 보냄) | `DAILY_PET`(PET만) (2) · 업적 · 깜짝 (5 ~ 7) |
+| `checkin.CheckinSubmitted(userId, businessDate)` | `CheckinService.submit` 끝 (지갑 잠근 뒤) | 첫 제출만 (PUT 아님) | `DAILY_CHECKIN` (2) · 주간 다시 계산 (3) · 업적 `CHECKIN_DAYS` (5) |
+| `monster.AffectionGiven(userId, userMonsterId, action, businessDate)` | `MonsterService.affection` | 기록이 들어갔을 때만 (409 · DRAG 두 번째는 안 보냄) | `DAILY_PET`(PET만) (2) · 업적 `PET_COUNT` · `PLAY_COUNT` · `DRAG_COUNT` (5) · 깜짝 (6 · 7) |
 | `monster.MonsterTalked(userId, userMonsterId, businessDate)` | `MonsterService.line` | 성공 | `DAILY_TALK` (2) · 깜짝 (6 · 7) |
-| `habit.TimerStopped(userId, habitId, businessDate, minutes, endReason)` | `TimerService.stop` (USER · MAX_DURATION · HABIT_STOPPED) | 탈퇴 정리는 안 보냄 · 날짜는 끝난 날 | `DAILY_TIMER` (2) · 업적 (5) |
-| `habit.Attended(userId, businessDate)` | `HabitService.attend` | 그날 첫 출석만 | 주간 `WEEKLY_ATTEND` (3) · 업적 (5) |
+| `habit.TimerStopped(userId, habitId, businessDate, minutes, endReason)` | `TimerService.stop` (USER · MAX_DURATION · HABIT_STOPPED) | 탈퇴 정리는 안 보냄 · 날짜는 끝난 날 | `DAILY_TIMER` (2) · 업적 집중 (8) |
+| `habit.Attended(userId, businessDate)` | `HabitService.attend` | 그날 첫 출석만 | 주간 `WEEKLY_ATTEND` (3) · 업적 `ATTEND_DAYS` (5) |
+| `monster.DexAdded(userId, speciesId)` | `MonsterService.grantStarter` · `capture` | 도감에 새 종이 들어갔을 때만 | 업적 `DEX_COUNT` (5) |
 | `MonsterFed` · `Explored` · `CaptureTried` · `ItemPurchased` · `PartnerChanged` · `MonsterMoved` · `CategoryUnlocked` · `DexViewed` · `GoalCompleted` · `HabitPeriodCompleted` (안) | 각 모듈 | | 5 ~ 8 |
 
 ## 정할 것

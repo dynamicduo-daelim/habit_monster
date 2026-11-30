@@ -16,7 +16,6 @@ import kr.habitmonster.gift.GiftService;
 import kr.habitmonster.gift.GiftSource;
 import kr.habitmonster.habit.HabitService;
 import kr.habitmonster.habit.HabitService.PeriodRecord;
-import kr.habitmonster.habit.TimerService;
 import kr.habitmonster.quest.QuestRepository.Advanced;
 import kr.habitmonster.quest.QuestRepository.MonthRow;
 import kr.habitmonster.quest.QuestRepository.QuestRow;
@@ -38,6 +37,7 @@ import org.springframework.transaction.annotation.Transactional;
  * <li>목표에 닿는 순간 <b>선물함에 선물 한 줄</b> (명세 v10, D-89 — 출처 {@code QUEST_DAILY} · {@code QUEST_WEEKLY}, 출처 번호 =
  * {@code user_quest.id}). 골드는 사용자가 받을 때 지갑에 들어간다 (v8 ~ v9: 완료 즉시 지갑)</li>
  * <li><b>항상 지갑을 먼저 잠근다</b> — 사용자 잠금 순서 {@code … → wallet → quest} (D-87). 선물은 그 뒤 새 행만 넣는다</li>
+ * <li>업적 (v12, D-102): 완료 · 배지 뒤 {@link AchievementService#judge}로 퀘스트 누적 · 완벽한 하루/한 주 · 배지 수집을 판정</li>
  * <li>월간 배지 (v11, D-96): 완료할 때마다 그달 수 +1 ({@code quest.user_month}, 처음엔 그달 기존 완료 수로 시작) →
  * 목표에 닿으면 배지 한 번 + 성실볼 선물 ({@code QUEST_MONTHLY})</li>
  * </ul>
@@ -54,8 +54,6 @@ public class QuestService {
 	static final String WEEKLY_ATTEND = "WEEKLY_ATTEND";
 	static final String WEEKLY_GOOD_DAYS = "WEEKLY_GOOD_DAYS";
 	static final String WEEKLY_CATEGORIES = "WEEKLY_CATEGORIES";
-	static final String NO_TIMER_HABIT = "NO_TIMER_HABIT";
-	static final String NOT_ENOUGH_CATEGORIES = "NOT_ENOUGH_CATEGORIES";
 
 	private static final Map<String, GiftSource> SOURCE = Map.of(DAILY, GiftSource.QUEST_DAILY, WEEKLY,
 			GiftSource.QUEST_WEEKLY);
@@ -87,17 +85,19 @@ public class QuestService {
 	private final QuestRepository quests;
 	private final WalletService wallet;
 	private final GiftService gifts;
-	private final TimerService timers;
+	private final QuestLocks locks;
+	private final AchievementService achievements;
 	private final HabitService habits;
 	private final BalanceConfig config;
 	private final BusinessDates dates;
 
-	QuestService(QuestRepository quests, WalletService wallet, GiftService gifts, TimerService timers,
-			HabitService habits, BalanceConfig config, BusinessDates dates) {
+	QuestService(QuestRepository quests, WalletService wallet, GiftService gifts, QuestLocks locks,
+			AchievementService achievements, HabitService habits, BalanceConfig config, BusinessDates dates) {
 		this.quests = quests;
 		this.wallet = wallet;
 		this.gifts = gifts;
-		this.timers = timers;
+		this.locks = locks;
+		this.achievements = achievements;
 		this.habits = habits;
 		this.config = config;
 		this.dates = dates;
@@ -156,6 +156,7 @@ public class QuestService {
 			int balls = config.questMonthlyBallReward();
 			gifts.send(userId, GiftSource.QUEST_MONTHLY, String.valueOf(id), badgeTitle(m.monthStart()), 0,
 					balls > 0 ? ShopService.BALL : null, balls);
+			achievements.judge(userId, AchievementService.MONTHLY_BADGES); // D-102
 			return true;
 		}).orElse(false);
 	}
@@ -224,6 +225,8 @@ public class QuestService {
 		quests.complete(a.id()).ifPresent(c -> {
 			gifts.send(userId, SOURCE.get(kind), String.valueOf(a.id()), c.title(), c.rewardGold(), null, 0);
 			countMonthly(userId, a.id());
+			achievements.judge(userId, AchievementService.QUEST_DONE,
+					DAILY.equals(kind) ? AchievementService.PERFECT_DAY : AchievementService.PERFECT_WEEK); // D-102
 		});
 	}
 
@@ -235,20 +238,7 @@ public class QuestService {
 		}).toList();
 	}
 
-	/**
-	 * 잠금 이유 — 이미 끝난 퀘스트는 잠그지 않는다 (완료한 뒤 조건이 바뀌어도 "완료"로 보인다).
-	 * 타이머: 시간 습관이 없음. 카테고리: 연 카테고리가 목표 수보다 적음 (자동으로 목표를 낮추지 않음 — 기획 4-2).
-	 */
 	private String lockReason(long userId, String questCode, String status, int target) {
-		if ("DONE".equals(status)) {
-			return null;
-		}
-		if (DAILY_TIMER.equals(questCode) && !timers.hasTimerHabit(userId)) {
-			return NO_TIMER_HABIT;
-		}
-		if (WEEKLY_CATEGORIES.equals(questCode) && habits.openedCategories(userId).size() < target) {
-			return NOT_ENOUGH_CATEGORIES;
-		}
-		return null;
+		return locks.reason(userId, questCode, status, target);
 	}
 }
