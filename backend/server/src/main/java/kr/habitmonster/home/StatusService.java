@@ -30,7 +30,7 @@ public class StatusService {
 	/**
 	 * 상단 바. {@code dayCount}는 명세에 더한 값 — 온보딩한 날이 DAY 1 (결정 D-37).
 	 * 체크인 전에는 탐색 남은/전체가 0 / 0. {@code hasGift}는 받지 않은 선물이 있는지 — 홈 아이콘의 점 (명세 v10).
-	 * {@code displayTitle}은 가장 최근에 받은 칭호, 없으면 null (명세 v12, D-98 — 여기서는 업적을 판정하지 않는다).
+	 * {@code displayTitle}은 가장 최근에 받은 칭호, 없으면 null (명세 v12, D-102 — 여기서는 업적을 판정하지 않는다).
 	 */
 	public record Status(LocalDate businessDate, int dayCount, int currentStreak, long gold, int ballCount,
 			boolean checkedInToday, int exploreRemaining, int exploreTotal, int endedHabitCount, boolean hasGift,

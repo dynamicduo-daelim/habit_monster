@@ -8,7 +8,7 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
 /**
- * 업적 (v1.15, D-98) — {@code quest.achievement_def} · {@code quest.achievement_stage} · {@code quest.user_achievement},
+ * 업적 (v1.15, D-102) — {@code quest.achievement_def} · {@code quest.achievement_stage} · {@code quest.user_achievement},
  * 그리고 업적 값으로 쓰는 퀘스트 기록({@code user_quest} · {@code user_month})만 읽고 쓴다 (모듈 = 스키마).
  */
 @Repository

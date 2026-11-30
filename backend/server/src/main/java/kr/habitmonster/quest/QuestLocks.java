@@ -7,7 +7,7 @@ import org.springframework.stereotype.Component;
 
 /**
  * 퀘스트 잠금 이유 — 저장하지 않고 그때그때 계산한다. 퀘스트 목록({@link QuestService})과
- * 업적의 완벽한 하루 · 한 주({@link AchievementService}, D-98)가 같은 규칙을 쓰도록 따로 뺐다.
+ * 업적의 완벽한 하루 · 한 주({@link AchievementService}, D-102)가 같은 규칙을 쓰도록 따로 뺐다.
  */
 @Component
 class QuestLocks {

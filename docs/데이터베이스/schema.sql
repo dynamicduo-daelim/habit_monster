@@ -44,7 +44,7 @@
 -- v1.14 2026-11-26 (API 명세 v11 — 월간 배지, 결정 D-96, 제안서 docs/제안/2026-11-26-퀘스트-월간배지.md)
 --   * quest.user_month 새로: 사용자 · 월 1줄 — 그달 퀘스트 완료 수(카운터) · 배지 받은 시각(한 번만, 트리거)
 --   * 선물 출처 QUEST_MONTHLY (성실볼만 — 골드 없어 원장 사유는 없음)
--- v1.15 2026-11-29 (API 명세 v12 — 업적 · 칭호 1차, 결정 D-98, 제안서 docs/제안/2026-11-29-업적-칭호-1차.md)
+-- v1.15 2026-11-29 (API 명세 v12 — 업적 · 칭호 1차, 결정 D-102, 제안서 docs/제안/2026-11-29-업적-칭호-1차.md)
 --   * quest.achievement_def(업적 마스터) · quest.achievement_stage(단계 — 기준값 · 칭호 · 골드) · quest.user_achievement(받은 단계, 바꾸지 않음)
 --   * 원장 사유 · 선물 출처 QUEST_ACHIEVEMENT (업적 골드는 선물함으로, D-89). 칭호 테이블은 없음 — 칭호는 단계에 붙어 있다
 -- 설계 문서: 04_논리물리모델.md (v1.7 반영 전)
@@ -984,7 +984,7 @@ END $$ LANGUAGE plpgsql;
 CREATE TRIGGER tg_user_month_badge_fixed BEFORE UPDATE ON quest.user_month
   FOR EACH ROW EXECUTE FUNCTION quest.forbid_badge_change();
 
--- 업적 (v1.15, D-98): 1회성 · 단계형. 기준값은 다른 모듈 기록에서 다시 센다 (카운터 없음 — 이 기능 전 기록도 인정)
+-- 업적 (v1.15, D-102): 1회성 · 단계형. 기준값은 다른 모듈 기록에서 다시 센다 (카운터 없음 — 이 기능 전 기록도 인정)
 --  * 지금 값 ≥ 기준값인 단계를 모두 user_achievement에 넣는다 (앞 단계를 먼저 받아야 하는 구조 아님)
 --  * 칭호는 단계에 붙어 있고 받으면 바로 내 것. 표시 칭호 = 가장 최근에 받은 단계의 칭호 (D-83, 칭호 테이블 없음)
 --  * 골드가 있는 단계는 선물 1줄 (gift, QUEST_ACHIEVEMENT, source_ref = user_achievement.id)

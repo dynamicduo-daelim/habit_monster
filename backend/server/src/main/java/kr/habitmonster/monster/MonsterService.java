@@ -176,7 +176,7 @@ public class MonsterService {
 		long id = monsters.insertMonster(userId, s.id(), config.starterAffection(), location, partner, "STARTER");
 		monsters.insertStarterGrant(userId, categoryCode, id, s.id());
 		if (monsters.addDexEntry(userId, s.id())) {
-			events.publishEvent(new DexAdded(userId, s.id())); // 업적 DEX_COUNT (D-98)
+			events.publishEvent(new DexAdded(userId, s.id())); // 업적 DEX_COUNT (D-102)
 		}
 		return new GrantedStarter(id, s.id(), categoryCode, s.name(), s.code(), location);
 	}
@@ -307,7 +307,7 @@ public class MonsterService {
 		long id = monsters.insertMonster(userId, t.speciesId(), 0, location, false, "EXPLORE");
 		boolean added = monsters.addDexEntry(userId, t.speciesId());
 		if (added) {
-			events.publishEvent(new DexAdded(userId, t.speciesId())); // 업적 DEX_COUNT (D-98)
+			events.publishEvent(new DexAdded(userId, t.speciesId())); // 업적 DEX_COUNT (D-102)
 		}
 		monsters.resolveCapture(t.exploreId(), "CAPTURED", consumptionId, id);
 		MonsterRow m = monsters.monster(userId, id).orElseThrow();
@@ -503,7 +503,7 @@ public class MonsterService {
 		return monsters.dexCount(userId);
 	}
 
-	/** 기록된 교감 수 — 행동({@code PET} · {@code PLAY} · {@code DRAG})별, 모든 몬스터 · 모든 날 (업적, D-98). */
+	/** 기록된 교감 수 — 행동({@code PET} · {@code PLAY} · {@code DRAG})별, 모든 몬스터 · 모든 날 (업적, D-102). */
 	@Transactional(readOnly = true)
 	public int affectionCount(long userId, String action) {
 		return monsters.affectionCount(userId, action);

@@ -23,7 +23,7 @@ import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 
 /**
- * 퀘스트 5단계 — 업적 · 칭호 1차 (API 명세 v12 12장, 결정 D-98). 값은 기록에서 다시 세므로, 지난 기록은 테이블에 바로 넣어 만든다.
+ * 퀘스트 5단계 — 업적 · 칭호 1차 (API 명세 v12 12장, 결정 D-102). 값은 기록에서 다시 세므로, 지난 기록은 테이블에 바로 넣어 만든다.
  *
  * <p>바꿔 끼우는 빈은 {@code QuestWeeklyApiTest} · {@code QuestMonthlyApiTest}와 같은 조합(BusinessDates · BalanceConfig) —
  * Spring 테스트 컨텍스트를 같이 써서 테스트 DB 연결 한도를 넘지 않게 (backend/CLAUDE.md, 11-26).

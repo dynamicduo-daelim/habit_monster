@@ -26,7 +26,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * 업적 · 칭호 (API 명세 v12 12장, 결정 D-98, 제안서 {@code docs/제안/2026-11-29-업적-칭호-1차.md}).
+ * 업적 · 칭호 (API 명세 v12 12장, 결정 D-102, 제안서 {@code docs/제안/2026-11-29-업적-칭호-1차.md}).
  *
  * <ul>
  * <li><b>값은 기록에서 다시 센다</b> — 카운터가 없어서 이 기능 전 기록도 처음 판정 때 한꺼번에 들어간다</li>
@@ -177,7 +177,7 @@ public class AchievementService {
 	}
 
 	/**
-	 * 완벽한 하루 · 한 주 (D-98 (a)): 이번 기간은 <b>지금 잠긴 퀘스트를 빼고</b> 나머지가 모두 완료(하나 이상).
+	 * 완벽한 하루 · 한 주 (D-102 (a)): 이번 기간은 <b>지금 잠긴 퀘스트를 빼고</b> 나머지가 모두 완료(하나 이상).
 	 * 지난 기간은 잠금이 남아 있지 않아, 모두 완료한 기간이 있을 때만.
 	 */
 	private boolean perfect(long userId, String kind, LocalDate current) {

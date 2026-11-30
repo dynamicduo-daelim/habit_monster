@@ -9,7 +9,7 @@ import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Component;
 
 /**
- * 다른 모듈의 이벤트 → 관련 업적 판정 (D-98). {@link QuestListener}처럼 보낸 쪽과 같은 트랜잭션에서 바로 돈다 (D-85).
+ * 다른 모듈의 이벤트 → 관련 업적 판정 (D-102). {@link QuestListener}처럼 보낸 쪽과 같은 트랜잭션에서 바로 돈다 (D-85).
  * 퀘스트 완료 · 월간 배지 뒤 판정은 {@link QuestService} 안에서 한다.
  */
 @Component

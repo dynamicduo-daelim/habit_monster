@@ -11,7 +11,7 @@
 -- v1.12 2026-11-25: 주간 퀘스트 3개 · quest_weekly_rate_threshold (API 명세 v9)
 -- v1.13 2026-11-26: 바뀐 것 없음 — 선물 출처 코드(gift.gift_source)는 원장 사유처럼 schema.sql에 있다 (API 명세 v10, D-89)
 -- v1.14 2026-11-26: 월간 배지 quest_monthly_target 20 · quest_monthly_ball_reward 1 (API 명세 v11, D-96)
--- v1.15 2026-11-29: 업적 10종 · 단계 28개(칭호 · 골드) quest.achievement_def · achievement_stage (API 명세 v12, D-98)
+-- v1.15 2026-11-29: 업적 10종 · 단계 28개(칭호 · 골드) quest.achievement_def · achievement_stage (API 명세 v12, D-102)
 -- =====================================================================
 
 -- 카테고리 (HTML CATS)
