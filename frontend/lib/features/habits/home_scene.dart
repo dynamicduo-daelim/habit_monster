@@ -25,6 +25,7 @@ class HomeScene extends StatefulWidget {
     this.monsterHeight = 128,
     this.ground = 56,
     this.excited = false,
+    this.bubbleTop = 16,
   });
 
   final double height;
@@ -47,6 +48,9 @@ class HomeScene extends StatefulWidget {
 
   /// 신났을 때 (등록 직후): 쉬지 않고 통통 뛴다.
   final bool excited;
+
+  /// 말풍선 위쪽 여백 — 홈은 장면 위에 상단 칩이 떠 있어 그 아래로 (12-02).
+  final double bubbleTop;
 
   @override
   State<HomeScene> createState() => _HomeSceneState();
@@ -183,7 +187,7 @@ class _HomeSceneState extends State<HomeScene>
                   Positioned(
                     left: 20,
                     right: 20,
-                    top: 16,
+                    top: widget.bubbleTop,
                     child: Align(
                       alignment: Alignment.topLeft,
                       child: Transform.rotate(

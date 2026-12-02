@@ -39,8 +39,8 @@ class _HabitsScreenState extends State<HabitsScreen> {
   String? _uid; // 홈에 나온 루틴몬
 
   /// 장면 높이 · 흰 판이 장면을 덮기 시작하는 곳 (시안 C2).
-  static const double _sceneH = 300;
-  static const double _sheetTop = 272;
+  static const double _sceneH = 360; // 상단 바가 장면 위에 뜨므로 시안 C2처럼 크게 (12-02)
+  static const double _sheetTop = 330;
 
   @override
   void didChangeDependencies() {
@@ -96,6 +96,7 @@ class _HabitsScreenState extends State<HabitsScreen> {
                   lineSub: toChat == null ? null : (s.checkedInToday ? '눌러서 이야기하기 ▸' : '눌러서 알려 주기 ▸'),
                   onTapBubble: toChat,
                   animate: widget.active && TickerMode.valuesOf(context).enabled,
+                  bubbleTop: 84,
                 ),
               ),
               // 흰 판: 장면 아래쪽을 둥글게 덮는다

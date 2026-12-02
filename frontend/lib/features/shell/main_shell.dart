@@ -320,12 +320,14 @@ class MainShellState extends State<MainShell> {
     // 챗봇에서 자판이 올라오면 상단 바를 숨겨 대화가 보이게 한다 (11-12).
     final keyboardOpen = MediaQuery.viewInsetsOf(context).bottom > 0;
     final hideTopBar = _topBarHidden.contains(_tab) || (_tab == MainShell.chatTab && keyboardOpen);
+    // 홈(시안 C2, 12-02): 어두운 띠 없이 필드 장면 위에 날짜 · 골드 · 성실볼이 뜬다
+    final overlayTop = !hideTopBar && _tab == MainShell.todayTab;
     return Scaffold(
       body: SafeArea(
         bottom: false,
         child: Column(
           children: [
-            if (!hideTopBar) _TopBar(walletKey: _walletKey),
+            if (!hideTopBar && !overlayTop) _TopBar(walletKey: _walletKey),
             Expanded(
               child: Stack(
                 children: [
@@ -348,11 +350,13 @@ class MainShellState extends State<MainShell> {
                       ],
                     ),
                   ),
+                  if (overlayTop)
+                    Positioned(left: 0, right: 0, top: 0, child: _TopBar(walletKey: _walletKey, overlay: true)),
                   if (_toastText != null)
                     Positioned(
                       left: 0,
                       right: 0,
-                      top: 14,
+                      top: overlayTop ? 72 : 14, // 홈은 떠 있는 칩 아래로
                       child: IgnorePointer(child: Center(child: PixelToast(text: _toastText!, coin: _toastCoin))),
                     ),
                 ],
@@ -444,10 +448,13 @@ class MainShellState extends State<MainShell> {
 }
 
 class _TopBar extends StatelessWidget {
-  const _TopBar({this.walletKey});
+  const _TopBar({this.walletKey, this.overlay = false});
 
   /// 골드 · 성실볼 묶음 (튜토리얼이 가리킨다).
   final GlobalKey? walletKey;
+
+  /// 홈(시안 C2): 어두운 띠 없이 필드 장면 위에 칩으로 뜬다 — 날짜는 반투명 남색 칩, 설정은 동그라미 (12-02).
+  final bool overlay;
 
   static const _weekdays = ['월요일', '화요일', '수요일', '목요일', '금요일', '토요일', '일요일'];
 
@@ -457,19 +464,9 @@ class _TopBar extends StatelessWidget {
   Widget build(BuildContext context) {
     final s = GameScope.of(context);
     final now = DateTime.now();
-    return Container(
-      padding: const EdgeInsets.fromLTRB(12, 10, 12, 9),
-      decoration: const BoxDecoration(
-        color: AppColors.nightDeep,
-        border: Border(bottom: BorderSide(color: AppColors.nightLine, width: 3)),
-      ),
-      child: Column(
-        children: [
-          Row(
-            children: [
-              Expanded(
-                child: Column(
+    final date = Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
                   children: [
                     Text('DAY ${s.dayCount} · ${_weekdays[now.weekday - 1]}',
                         maxLines: 1,
@@ -481,7 +478,33 @@ class _TopBar extends StatelessWidget {
                           Shadow(color: AppColors.ink, offset: Offset(0, 2)),
                         ])),
                   ],
-                ),
+                );
+    return Container(
+      padding: overlay ? const EdgeInsets.fromLTRB(14, 12, 12, 0) : const EdgeInsets.fromLTRB(12, 10, 12, 9),
+      decoration: overlay
+          ? null
+          : const BoxDecoration(
+              color: AppColors.nightDeep,
+              border: Border(bottom: BorderSide(color: AppColors.nightLine, width: 3)),
+            ),
+      child: Column(
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: overlay
+                    ? Align(
+                        alignment: Alignment.centerLeft,
+                        child: Container(
+                          padding: const EdgeInsets.fromLTRB(12, 6, 14, 6),
+                          decoration: BoxDecoration(
+                            color: AppColors.nightDeep.withValues(alpha: 0.78),
+                            borderRadius: BorderRadius.circular(16),
+                          ),
+                          child: date,
+                        ),
+                      )
+                    : date,
               ),
               Row(
                 key: walletKey,
@@ -503,7 +526,13 @@ class _TopBar extends StatelessWidget {
                 ],
               ),
               const SizedBox(width: 4),
-              const _SettingsButton(),
+              overlay
+                  ? Container(
+                      decoration: BoxDecoration(color: AppColors.nightDeep.withValues(alpha: 0.78), shape: BoxShape.circle),
+                      padding: const EdgeInsets.all(6),
+                      child: const _SettingsButton(),
+                    )
+                  : const _SettingsButton(),
             ],
           ),
         ],
