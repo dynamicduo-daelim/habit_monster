@@ -18,6 +18,8 @@
 --        퀘스트 골드는 선물을 거쳐 적립되므로 v1.11 · v1.12 검사의 "완료 + 원장 적립"을 "완료"만으로 바꾸고 적립은 gift 검사로 옮김
 -- v1.14: 월간 배지 (user_month 사용자 · 월 1줄 · 1일만 · 음수 불가 · 배지 시각 한 번만) · 선물 출처 QUEST_MONTHLY · 설정 2개
 -- v1.15: 업적 (시드 10종 · 28단계 · 기준값 순서 · 도감 = 종 수 · 받은 단계 한 번만 · 수정 금지 · 업적 골드 선물) · QUEST_ACHIEVEMENT
+-- v1.16: 쿠키 (시드 · 효과 AFFECTION · 호감도 값 = 설정 · FEED 하루 1회) · 깜짝 퀘스트 (시드 10개 · 3G · 센 몬스터 표 한 번만) · QUEST_SURPRISE · 설정 2개.
+--        닫힌 집합 확장 시험이 FEED를 예로 쓰던 것을 HUG로 바꿈 (FEED가 이제 정식 값)
 -- =====================================================================
 CREATE TEMP TABLE _result (id text, ok boolean, note text);
 
@@ -681,13 +683,13 @@ SELECT pg_temp.expect_fail('적립 전용 사유로 차감 불가 (방향 FK)',
   $$INSERT INTO wallet.wallet_ledger (user_id, amount, balance_after, reason_code, ref_id) VALUES (1,-10,20,'EVENT_REWARD','ev-2')$$);
 
 -- ---------- v1.3 닫힌 집합: 한 문장 마이그레이션으로 값 추가 ----------
-SELECT pg_temp.expect_fail('닫힌 집합: 정의되지 않은 교감 종류 불가',
-  $$INSERT INTO monster.affection_action SELECT id,'2026-10-06','FEED',1,now() FROM monster.user_monster WHERE user_id = 1 AND species_id = 1 AND acquired_via = 'STARTER'$$);
+SELECT pg_temp.expect_fail('닫힌 집합: 정의되지 않은 교감 종류 불가 (v1.16: FEED는 정식 값이라 HUG로 시험)',
+  $$INSERT INTO monster.affection_action SELECT id,'2026-10-06','HUG',1,now() FROM monster.user_monster WHERE user_id = 1 AND species_id = 1 AND acquired_via = 'STARTER'$$);
 SELECT pg_temp.expect_ok  ('닫힌 집합 값 추가 = ALTER 한 문장 (예측 가능한 제약 이름)',
   $$ALTER TABLE monster.affection_action
       DROP CONSTRAINT affection_action_action_type_check,
-      ADD  CONSTRAINT affection_action_action_type_check CHECK (action_type IN ('PET','PLAY','FEED')) NOT VALID;
-    INSERT INTO monster.affection_action SELECT id,'2026-10-06','FEED',1,now() FROM monster.user_monster WHERE user_id = 1 AND species_id = 1 AND acquired_via = 'STARTER'$$);
+      ADD  CONSTRAINT affection_action_action_type_check CHECK (action_type IN ('PET','PLAY','DRAG','FEED','HUG')) NOT VALID;
+    INSERT INTO monster.affection_action SELECT id,'2026-10-06','HUG',1,now() FROM monster.user_monster WHERE user_id = 1 AND species_id = 1 AND acquired_via = 'STARTER'$$);
 
 -- ---------- habit 측정 항목 ----------
 SELECT pg_temp.expect_fail('범위값은 둘 다 있거나 둘 다 없어야 함 (v1.1)',
@@ -868,8 +870,8 @@ SELECT 'S-34 원장 QUEST_* = 받은 선물 (ref = 선물 id · 같은 금액, �
                    AND NOT EXISTS (SELECT 1 FROM gift.gift g
                                    WHERE g.source_code = l.reason_code AND g.id::text = l.ref_id AND g.claimed_at IS NOT NULL)), '';
 INSERT INTO _result
-SELECT 'S-36 선물 출처 시드 (QUEST_DAILY · QUEST_WEEKLY v1.13 · QUEST_MONTHLY v1.14 · QUEST_ACHIEVEMENT v1.15)',
-       (SELECT string_agg(code, ',' ORDER BY code) FROM gift.gift_source) = 'QUEST_ACHIEVEMENT,QUEST_DAILY,QUEST_MONTHLY,QUEST_WEEKLY', '';
+SELECT 'S-36 선물 출처 시드 (QUEST_DAILY · QUEST_WEEKLY v1.13 · QUEST_MONTHLY v1.14 · QUEST_ACHIEVEMENT v1.15 · QUEST_SURPRISE v1.16)',
+       (SELECT string_agg(code, ',' ORDER BY code) FROM gift.gift_source) = 'QUEST_ACHIEVEMENT,QUEST_DAILY,QUEST_MONTHLY,QUEST_SURPRISE,QUEST_WEEKLY', '';
 
 -- ---------- v1.14 월간 배지 ----------
 SELECT pg_temp.expect_ok  ('v1.14 이번 달 줄 (시작값 = 그달 기존 완료 수)',
@@ -944,6 +946,55 @@ SELECT pg_temp.expect_ok  ('v1.15 업적 선물 받기 → 원장 QUEST_ACHIEVEM
     INSERT INTO wallet.wallet_ledger (user_id, amount, balance_after, reason_code, ref_id)
     SELECT 1, g.gold, w.balance, g.source_code, g.id::text FROM wallet.wallet w, gift.gift g
     WHERE w.user_id = 1 AND g.user_id = 1 AND g.source_code = 'QUEST_ACHIEVEMENT'$$);
+
+-- ---------- v1.16 쿠키 · 깜짝 퀘스트 ----------
+INSERT INTO _result
+SELECT 'S-42 쿠키 시드 v1.16 (10G · 효과 AFFECTION · 호감도 값 = affection_feed_gain · 순서 물약 다음 성실볼 앞)',
+       (SELECT price FROM shop.shop_item WHERE code = 'COOKIE') = 10
+   AND (SELECT effect_type FROM shop.shop_item WHERE code = 'COOKIE') = 'AFFECTION'
+   AND (SELECT effect_value FROM shop.shop_item WHERE code = 'COOKIE')
+       = (SELECT (value #>> '{}')::int FROM config.balance_config WHERE key = 'affection_feed_gain')
+   AND (SELECT (value #>> '{}')::int FROM config.balance_config WHERE key = 'affection_feed_gain') = 2
+   AND (SELECT sort_order FROM shop.shop_item WHERE code = 'COOKIE') > (SELECT sort_order FROM shop.shop_item WHERE code = 'POTION_L')
+   AND (SELECT sort_order FROM shop.shop_item WHERE code = 'COOKIE') < (SELECT sort_order FROM shop.shop_item WHERE code = 'BALL'), '';
+INSERT INTO _result
+SELECT 'S-43 깜짝 퀘스트 시드 v1.16 (10개 · 각 3G · 목표 2/1/1/1/1/1/3/1/2/1)',
+       (SELECT count(*) FROM quest.quest_def WHERE kind = 'SURPRISE' AND is_active) = 10
+   AND (SELECT string_agg(code || ':' || target_count || ':' || reward_gold, ',' ORDER BY sort_order) FROM quest.quest_def WHERE kind = 'SURPRISE')
+       = 'SURPRISE_PET_TWO:2:3,SURPRISE_COOKIE:1:3,SURPRISE_EXPLORE:1:3,SURPRISE_MOVE:1:3,SURPRISE_PARTNER:1:3,SURPRISE_BUY_POTION:1:3,SURPRISE_TALK_THREE:3:3,SURPRISE_PLAY:1:3,SURPRISE_DRAG_TWO:2:3,SURPRISE_DEX_VIEW:1:3', '';
+INSERT INTO _result
+SELECT 'S-44 설정값 v1.16 (쿠키 호감도 2 · 깜짝 등장 확률 0.5 · 주 상한 키 없음)',
+       (SELECT value FROM config.balance_config WHERE key = 'affection_feed_gain') = '2'::jsonb
+   AND (SELECT value FROM config.balance_config WHERE key = 'quest_surprise_chance') = '0.5'::jsonb
+   AND NOT EXISTS (SELECT 1 FROM config.balance_config WHERE key = 'quest_surprise_weekly_cap'), '';
+SELECT pg_temp.expect_ok  ('v1.16 쿠키(FEED) 1회 — 같은 날 쓰다듬기 · 끌기와 별개',
+  $$INSERT INTO monster.affection_action SELECT id,'2026-10-05','FEED',2,now() FROM monster.user_monster WHERE user_id = 1 AND species_id = 1 AND acquired_via = 'STARTER'$$);
+SELECT pg_temp.expect_fail('v1.16 같은 날 쿠키 2번 불가 (하루 1회 — 서버는 쿠키를 빼기 전에 409)',
+  $$INSERT INTO monster.affection_action SELECT id,'2026-10-05','FEED',2,now() FROM monster.user_monster WHERE user_id = 1 AND species_id = 1 AND acquired_via = 'STARTER'$$);
+SELECT pg_temp.expect_ok  ('v1.16 깜짝 퀘스트 행 (일일과 같은 user_quest, 기간 = 그날)',
+  $$INSERT INTO quest.user_quest (user_id, period_start, quest_code, target, reward_gold) VALUES (1,'2026-10-05','SURPRISE_TALK_THREE',3,3)$$);
+SELECT pg_temp.expect_ok  ('v1.16 센 몬스터 기록',
+  $$INSERT INTO quest.user_quest_target (user_quest_id, user_monster_id)
+    SELECT q.id, m.id FROM quest.user_quest q, monster.user_monster m
+    WHERE q.user_id = 1 AND q.quest_code = 'SURPRISE_TALK_THREE' AND m.user_id = 1 AND m.species_id = 1 AND m.acquired_via = 'STARTER'$$);
+SELECT pg_temp.expect_fail('v1.16 같은 몬스터는 한 번만 셈 (서로 다른 몬스터)',
+  $$INSERT INTO quest.user_quest_target (user_quest_id, user_monster_id)
+    SELECT q.id, m.id FROM quest.user_quest q, monster.user_monster m
+    WHERE q.user_id = 1 AND q.quest_code = 'SURPRISE_TALK_THREE' AND m.user_id = 1 AND m.species_id = 1 AND m.acquired_via = 'STARTER'$$);
+SELECT pg_temp.expect_fail('v1.16 없는 퀘스트 줄에는 못 적음',
+  $$INSERT INTO quest.user_quest_target (user_quest_id, user_monster_id) VALUES (999999, 1)$$);
+SELECT pg_temp.expect_ok  ('v1.16 깜짝 완료 → 선물 3G (출처 QUEST_SURPRISE, 출처 번호 = user_quest.id)',
+  $$UPDATE quest.user_quest SET progress = 3, status = 'DONE', completed_at = now() WHERE user_id = 1 AND quest_code = 'SURPRISE_TALK_THREE';
+    INSERT INTO gift.gift (user_id, source_code, source_ref, title, gold)
+    SELECT 1, 'QUEST_SURPRISE', q.id::text, '수다 떨기', 3 FROM quest.user_quest q WHERE q.user_id = 1 AND q.quest_code = 'SURPRISE_TALK_THREE'$$);
+SELECT pg_temp.expect_fail('v1.16 같은 깜짝 선물 두 번 불가 (선물 UNIQUE)',
+  $$INSERT INTO gift.gift (user_id, source_code, source_ref, title, gold)
+    SELECT 1, 'QUEST_SURPRISE', q.id::text, '수다 떨기', 3 FROM quest.user_quest q WHERE q.user_id = 1 AND q.quest_code = 'SURPRISE_TALK_THREE'$$);
+INSERT INTO _result
+SELECT 'S-45 깜짝 선물 출처는 원장 사유(CREDIT)에 있다 (v1.16)',
+       EXISTS (SELECT 1 FROM wallet.ledger_reason WHERE code = 'QUEST_SURPRISE' AND direction = 'CREDIT')
+   AND NOT EXISTS (SELECT 1 FROM gift.gift g WHERE g.source_code = 'QUEST_SURPRISE' AND g.gold > 0
+                   AND NOT EXISTS (SELECT 1 FROM wallet.ledger_reason r WHERE r.code = g.source_code AND r.direction = 'CREDIT')), '';
 
 -- ---------- api: 중복 요청 방지 키 (v1.7) ----------
 SELECT pg_temp.expect_ok  ('v1.7 키 등록 (처리 중)',

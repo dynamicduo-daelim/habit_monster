@@ -15,7 +15,7 @@
 | POST | /explore/skip | 던지지 않고 넘기기 (보상 없음) |
 | GET | /monsters | 내 몬스터 목록 (레벨 · EXP · 호감도 · 필드/가방) |
 | POST | /monsters/{id}/pet, /play | 하루 1회 교감 → 호감도 |
-| POST | /monsters/{id}/feed | 물약 사용 → EXP · 레벨업 · 진화 |
+| POST | /monsters/{id}/feed | 물약 사용 → EXP · 레벨업 · 진화 (쿠키는 호감도 +2 — 아래) |
 | PATCH | /monsters/{id} | 필드 ↔ 가방 이동 (필드 최대 5) |
 | POST | /shop/buy | 물약 · 성실볼 구매 (개수 `count` 포함, 합계 골드는 서버가 계산) |
 | GET/POST/PATCH/DELETE | /goals | 주간(3) · 월간(1) 목표, 달성 체크 시 골드 |
@@ -91,7 +91,7 @@
 | GET | /shop/items | `{gold, items[]}` |
 | GET | /inventory | `{items[{itemCode, name, quantity}]}` — 0개는 뺌 (D-39) |
 | POST | /shop/purchases | **Idempotency-Key 필수**. 201 `{purchaseId, totalPrice, gold, itemCode, quantity}` (`quantity` = 산 뒤 가방 개수). 가격은 서버의 상점 가격. 400 수량 1 ~ 99 밖 · 없는 아이템, 422 `NOT_ENOUGH_GOLD` (아무것도 안 남음) |
-| POST | /monsters/{id}/feed | **Idempotency-Key 필수**. 200 `{expGained, levelBefore, levelAfter, stageBefore, stageAfter, evolved, remainingQuantity}`. 400 물약이 아닌 코드, 404 남의 몬스터, 422 `MAX_LEVEL` · `NO_ITEM` |
+| POST | /monsters/{id}/feed | **Idempotency-Key 필수**. 200 `{expGained, levelBefore, levelAfter, stageBefore, stageAfter, evolved, remainingQuantity, affectionGain, affection, affectionTier}` — 뒤 셋은 쿠키일 때만(물약이면 null). **v13 쿠키 `itemCode:"COOKIE"`**: 호감도 +2(남은 만큼만), 몬스터당 하루 1개 — 두 번째 · 호감도 가득이면 409 `ALREADY_DONE_TODAY`(쿠키는 그대로), 최종형도 가능, EXP 없음(D-106). 400 알 수 없는 코드, 404 남의 몬스터, 422 `MAX_LEVEL`(물약) · `NO_ITEM` |
 | POST | /monsters/{id}/affection | `{action: PET \| PLAY \| DRAG}` → 200 `{gain, affection, affectionTier}` (최대면 gain 0). 하루 1번씩 — PET · PLAY는 409 `ALREADY_DONE_TODAY`, **DRAG는 200 gain 0** (명세 v7 · D-86). 키 없음(명세) |
 | GET | /monsters/{id}/line | `{affectionTier, line}` — 호감도 단계 대사 중 하나. **v8**: 성공하면 퀘스트 `DAILY_TALK` 진행 (GET이지만 쓰기 트랜잭션) |
 | PATCH | /monsters/{id}/location | `{location: FIELD \| BAG}` → `{userMonsterId, location, fieldCount}`. 422 `FIELD_LIMIT` (필드 1마리 넣기 · 5마리 꺼내기) |
@@ -101,6 +101,7 @@
 | POST | /habits/{id}/renew | **Idempotency-Key 필수**. `{periodCode, dailyTarget?}` → 200 (새 기간, `filledDays` 0). 404 남의 습관, 400, 409 `HABIT_NOT_ENDED` (10-23) |
 | POST | /habits/{id}/stop | 키 없음. 200 `{habitId, status: STOPPED}`. 404, 409 `HABIT_ALREADY_STOPPED`, 422 `LAST_HABIT`(마지막 1개) (10-23) |
 | GET | /quests | **(명세 v8 · v9 10장)** `{businessDate, enabled, daily[{code, title, progress, target, rewardGold, status IN_PROGRESS·DONE·LOCKED, lockReason?}], weekStart, weekly[같은 모양]}`. **v9 주간**: 주 4일 출석 · 성실도 `quest_weekly_rate_threshold`(80)% 이상인 날 2일 · 카테고리 3곳(연 카테고리 < 3이면 `NOT_ENOUGH_CATEGORIES`), 진행도는 이번 주 기록에서 계산(출석 · 체크인 첫 제출 알림과 조회 때, 내려가지 않음), 원장 `QUEST_WEEKLY` (D-88) — 그날 첫 조회 때 일일 4개 생성, 잠금은 조회 때 계산(`NO_TIMER_HABIT`), `quest_enabled` false면 `enabled false · daily []`. 진행은 이벤트로(체크인 첫 제출 · 쓰다듬기 · 타이머 끝 · 말 걸기). **v10**: 완료 순간 지갑이 아니라 **선물함에 선물**(출처 `QUEST_DAILY` · `QUEST_WEEKLY`) — 받을 때 원장 적립 (11-26, D-89. v8 ~ v9는 즉시 지급) (11-25, D-85 · D-87) |
+| GET | /quests (v13) | `surprise: {code, title, progress, target, rewardGold, status}` — 오늘의 깜짝 퀘스트, 없거나 꺼져 있으면 null. 그날 일일 줄을 처음 만든 트랜잭션에서 `Dice`를 한 번 굴려(확률 `quest_surprise_chance` 0.5 `[가정]`, 하루 최대 1개, 주 상한 없음) 후보 10개 중 지금 할 수 있는 것을 고른다. 완료 3G는 선물 `QUEST_SURPRISE`, **월간 배지 · 업적에는 안 센다** (12-02, D-105) |
 | GET | /quests (v11) | `monthly: {monthStart, completed, target, badgeEarned}` (꺼져 있으면 null) — 그달 완료 수(카운터 `quest.user_month`, 처음엔 그달 기존 완료 수로 시작). 목표(`quest_monthly_target` 20)에 닿으면 배지 한 번 + 성실볼(`quest_monthly_ball_reward` 1) 선물 `QUEST_MONTHLY`. 조회 때도 배지 확인 (11-26, D-96) |
 | GET | /quests/badges | **(명세 v11)** `{badges[{month: "2026-11", earnedAt}]}` — 받은 달만, 최신순 (11-26, D-96) |
 | GET | /achievements | **(명세 v12 12장)** `{enabled, displayTitle, achievements[{code, name, current, stages[{stage, threshold, title, gold, achievedAt}]}]}` — 10종. **조회 때 10종을 모두 판정**(기록에서 다시 셈 — 지난 기록도 인정), 기준을 넘은 단계는 낮은 것부터 모두 받음. 칭호는 바로, 골드 단계는 선물 `QUEST_ACHIEVEMENT`(제목 "업적: <칭호>"). 체크인 첫 제출 · 출석 · 교감 · 도감 새 종 · 퀘스트 완료 · 월간 배지 뒤에도 관련 업적 판정. `quest_enabled` false면 `{enabled false, displayTitle null, achievements []}` (11-30, D-102) |

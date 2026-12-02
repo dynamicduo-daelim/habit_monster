@@ -16,7 +16,7 @@
 | 4 | [4-월간배지.md](4-월간배지.md) | 20개 완료 → 배지 + 성실볼(**선물함으로**) · `GET /quests/badges`. 3.5단계 뒤 | 서버 끝(11-26) — 명세 v11 · DB v1.14 · Supabase · 로컬 DB 적용 · 서버 · 테스트 9개(전체 254). D-96 카운터 · 볼 1개. 남은 것: 배포 · 앱 |
 | — | | **여기까지 1차** | |
 | 5 | [5-업적-칭호-1차.md](5-업적-칭호-1차.md) | 업적 10종 + `displayTitle`(최근 1개 자동) | 서버 끝(11-30) — 명세 v12 · DB v1.15(11-29, D-102) · Supabase · 로컬 DB 적용 · 서버 · 테스트 13개(전체 272). 남은 것: 배포 · 앱 |
-| 6 | [6-깜짝퀘스트.md](6-깜짝퀘스트.md) | 하루 1 · 주 3 · 3G, `Dice` 한 번 굴려 저장 | |
+| 6 | [6-깜짝퀘스트.md](6-깜짝퀘스트.md) | 하루 1 · 50% `[가정]` · 주 상한 없음 · 3G, `Dice` 한 번 굴려 저장, 후보 10개 + 쿠키 API | 서버 끝(12-02) — 명세 v13 · DB v1.16 · D-105 · D-106. 남은 것: Supabase `migrate-v1.16.sql` · 앱 |
 | 7 | [7-조건깜짝퀘스트.md](7-조건깜짝퀘스트.md) | 기록 추가(상호작용 시각 · 파트너 이력 · 포획 실패) + 트리거 12종 | |
 | 8 | [8-업적-나머지.md](8-업적-나머지.md) | 5단계에서 뺀 업적 | |
 
@@ -53,7 +53,12 @@
 | `habit.TimerStopped(userId, habitId, businessDate, minutes, endReason)` | `TimerService.stop` (USER · MAX_DURATION · HABIT_STOPPED) | 탈퇴 정리는 안 보냄 · 날짜는 끝난 날 | `DAILY_TIMER` (2) · 업적 집중 (8) |
 | `habit.Attended(userId, businessDate)` | `HabitService.attend` | 그날 첫 출석만 | 주간 `WEEKLY_ATTEND` (3) · 업적 `ATTEND_DAYS` (5) |
 | `monster.DexAdded(userId, speciesId)` | `MonsterService.grantStarter` · `capture` | 도감에 새 종이 들어갔을 때만 | 업적 `DEX_COUNT` (5) |
-| `MonsterFed` · `Explored` · `CaptureTried` · `ItemPurchased` · `PartnerChanged` · `MonsterMoved` · `CategoryUnlocked` · `DexViewed` · `GoalCompleted` · `HabitPeriodCompleted` (안) | 각 모듈 | | 5 ~ 8 |
+| `monster.MonsterFed(userId, userMonsterId, businessDate)` | `MonsterService.feedCookie` | 쿠키가 먹혔을 때만 (물약 · 거절은 안 보냄) | 깜짝 `SURPRISE_COOKIE` (6) |
+| `explore.ExploreDone(userId, businessDate)` | `ExploreService.explore` | 탐색이 성공해 골드를 넣은 뒤 (결과 무관) | 깜짝 `SURPRISE_EXPLORE` (6) |
+| `monster.MonsterMoved` · `monster.PartnerSet` (userId, userMonsterId, businessDate) | `MonsterService.move` · `changePartner` | 실제로 바뀐 때만 | 깜짝 `SURPRISE_MOVE` · `SURPRISE_PARTNER` (6) |
+| `shop.ItemPurchased(userId, itemCode, quantity, businessDate)` | `ShopService.purchase` | 골드를 낸 뒤 | 깜짝 `SURPRISE_BUY_POTION` (`POTION_S`만) (6) |
+| `dex.DexViewed(userId, businessDate)` | `DexService.category` | 카테고리 상세를 열 때 (요약 `GET /dex`는 아님) | 깜짝 `SURPRISE_DEX_VIEW` (6) |
+| `CaptureTried` · `CategoryUnlocked` · `GoalCompleted` · `HabitPeriodCompleted` (안) | 각 모듈 | | 7 ~ 8 |
 
 ## 정할 것
 - 1차(1 ~ 4단계)까지를 발표 범위로 할지

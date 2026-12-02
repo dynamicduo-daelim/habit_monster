@@ -5,6 +5,7 @@ import java.util.List;
 import com.fasterxml.jackson.annotation.JsonInclude;
 
 import kr.habitmonster.common.ApiException;
+import kr.habitmonster.common.BusinessDates;
 import kr.habitmonster.common.ErrorCode;
 import kr.habitmonster.config.BalanceConfig;
 import kr.habitmonster.habit.HabitService;
@@ -13,6 +14,7 @@ import kr.habitmonster.monster.MonsterService;
 import kr.habitmonster.monster.MonsterService.DexSpecies;
 import kr.habitmonster.monster.MonsterService.GrantedStarter;
 
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -64,11 +66,16 @@ public class DexService {
 	private final HabitService habits;
 	private final MonsterService monsters;
 	private final BalanceConfig config;
+	private final BusinessDates dates;
+	private final ApplicationEventPublisher events;
 
-	DexService(HabitService habits, MonsterService monsters, BalanceConfig config) {
+	DexService(HabitService habits, MonsterService monsters, BalanceConfig config, BusinessDates dates,
+			ApplicationEventPublisher events) {
 		this.habits = habits;
 		this.monsters = monsters;
 		this.config = config;
+		this.dates = dates;
+		this.events = events;
 	}
 
 	@Transactional(readOnly = true)
@@ -87,10 +94,13 @@ public class DexService {
 		return new DexSummary(new Slot(dexCount, next, habits.availableTickets(userId)), categories);
 	}
 
-	/** 없는 카테고리 코드면 404. */
-	@Transactional(readOnly = true)
+	/**
+	 * 없는 카테고리 코드면 404. 열람이 깜짝 퀘스트 "도감 산책"의 진행이라 GET이지만 쓰기 트랜잭션이다 (v13, D-105 — 말 걸기와 같은 예외).
+	 */
+	@Transactional
 	public DexCategory category(long userId, String code) {
 		category(code);
+		events.publishEvent(new DexViewed(userId, dates.today()));
 		int level = habits.categoryLevels(userId).getOrDefault(code, 0); // 안 연 카테고리는 아무 종도 안 나온다
 		List<DexSpecies> list = monsters.dex(userId, code);
 		List<DexMonster> rows = list.stream().map(s -> switch (s.status()) {

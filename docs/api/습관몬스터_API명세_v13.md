@@ -1,10 +1,18 @@
 # 습관 몬스터 API 명세
 
-Nov 29, 2026 · @윤서 · v12 (v6 ~ v12 개정분은 Claude가 작성, 윤서 요청 11-02 · 11-25 · 11-26 · 11-29 · 결정 D-62 · D-86 · D-87 · D-88 · D-89 · D-96 · D-102)
+Dec 2, 2026 · @윤서 · v13 (v6 ~ v13 개정분은 Claude가 작성, 윤서 요청 11-02 · 11-25 · 11-26 · 11-29 · 12-02 · 결정 D-62 · D-86 · D-87 · D-88 · D-89 · D-96 · D-102 · D-105 · D-106)
 
-API 목록 문서의 요청을 HTTP 메서드, 경로, 요청·응답 필드로 풀어 쓴 명세입니다. 필드 이름과 값은 schema.sql v1.15 기준이며, 이번 변경으로 DB·시드에 반영해야 할 것은 맨 끝에 모았습니다. 검토 후 보류한 항목은 별도 문서 「API 명세 보류 항목」에 정리했습니다.
+API 목록 문서의 요청을 HTTP 메서드, 경로, 요청·응답 필드로 풀어 쓴 명세입니다. 필드 이름과 값은 schema.sql v1.16 기준이며, 이번 변경으로 DB·시드에 반영해야 할 것은 맨 끝에 모았습니다. 검토 후 보류한 항목은 별도 문서 「API 명세 보류 항목」에 정리했습니다.
 
-## 변경 요약 (v1 → v12)
+## 변경 요약 (v1 → v13)
+
+**v13 (Dec 2, 2026) — 깜짝 퀘스트 + 쿠키(간식)** (결정 D-105 · D-106, 기획 `docs/기획/2026-11-12-퀘스트-시스템.md` 4-4, 제안서 `docs/제안/2026-12-02-깜짝퀘스트-쿠키.md`, 퀘스트 6단계)
+- **`POST /monsters/{id}/feed`에 `itemCode: "COOKIE"`** (3장): 호감도 +2 (몬스터마다 하루 첫 쿠키만). 응답에 `affectionGain` · `affection` · `affectionTier` 3칸 추가 (물약이면 `null`). 오늘 이미 먹은 몬스터 · 호감도 100이면 **409 `ALREADY_DONE_TODAY`, 쿠키는 쓰이지 않음**. 최종형에게도 줄 수 있음 (물약만 `MAX_LEVEL`)
+- 상점 · 가방에 `COOKIE` (10G, `effectType: "AFFECTION"`) — 새 엔드포인트 없음
+- **`GET /quests`에 `surprise`** (10장): 하루 50% 확률로 등장하는 깜짝 퀘스트 1개 (없으면 `null`). 보상 3G · 선물함 `source: "QUEST_SURPRISE"`. 후보 10개. **월간 배지 · 업적 `QUEST_DONE`에는 세지 않음**
+- 이벤트로 진행이 오르는 기존 요청 (`PATCH /monsters/{id}/location` · `PUT /me/partner` · `POST /shop/purchases` · `POST /explores` · `GET /dex/categories/{code}`)은 응답이 같고 뒤에서 깜짝 진행만 오름
+- 새 엔드포인트 없음 (53개 그대로)
+- DB: 스키마 v1.16(`affection_action.action_type`에 `FEED`, `quest.user_quest_target`, 원장 사유 · 선물 출처 `QUEST_SURPRISE`) · 시드 v1.16(쿠키 · 깜짝 10개 · 설정 `affection_feed_gain` 2 · `quest_surprise_chance` 0.5)
 
 **v12 (Nov 29, 2026) — 업적 · 칭호 1차** (결정 D-102, 기획 `docs/기획/2026-11-12-퀘스트-시스템.md` 4-6 · 4-7, 제안서 `docs/제안/2026-11-29-업적-칭호-1차.md`, 퀘스트 5단계)
 - **`GET /achievements`** 추가 (12장): 업적 10종 — 지금 값 · 단계별 기준값 · 칭호 · 골드 · 받은 시각, 표시 칭호
@@ -470,16 +478,31 @@ API 목록 문서의 요청을 HTTP 메서드, 경로, 요청·응답 필드로 
 
 ```json
 // 요청
-{ "itemCode": "POTION_M" }   // POTION_S | POTION_M | POTION_L
-// 응답 200
+{ "itemCode": "POTION_M" }   // POTION_S | POTION_M | POTION_L | COOKIE (v13)
+// 응답 200 (물약)
 {
   "expGained": 100, "levelBefore": 7, "levelAfter": 8,
   "stageBefore": 0, "stageAfter": 0, "evolved": false,
-  "remainingQuantity": 2
+  "remainingQuantity": 2,
+  "affectionGain": null, "affection": null, "affectionTier": null
+}
+// 응답 200 (쿠키, v13) — 경험치 칸은 0 · 그대로
+{
+  "expGained": 0, "levelBefore": 7, "levelAfter": 7,
+  "stageBefore": 0, "stageAfter": 0, "evolved": false,
+  "remainingQuantity": 1,
+  "affectionGain": 2, "affection": 42, "affectionTier": "MID"
 }
 ```
 
 물약이 없으면 422 `NO_ITEM`, 최대 레벨이면 422 `MAX_LEVEL`.
+
+**쿠키 (v13, D-106)**
+- 호감도 `affection_feed_gain`(2)만 오르고 경험치 · 레벨은 그대로입니다. **몬스터마다 하루 첫 쿠키만** — 하루 최대 +5 (쓰다듬기 1 + 놀아주기 2 + 쿠키 2, D-77 · D-79)를 지키기 위해서입니다.
+- 오늘 이미 쿠키를 먹은 몬스터에게 주면 **409 `ALREADY_DONE_TODAY`** 이고 **쿠키는 쓰이지 않습니다** (`remainingQuantity` 그대로). 호감도가 이미 최대(100)여도 같은 409입니다 (문구로만 구분). 먹었는지 · 최대인지는 쿠키를 빼기 **전**에 확인합니다.
+- 쿠키는 **최종형 몬스터에게도** 줄 수 있습니다 (`MAX_LEVEL`은 물약만). 없으면 422 `NO_ITEM`.
+- 물약 응답의 `affectionGain` · `affection` · `affectionTier`는 `null`입니다 (칸만 늘어서 기존 앱은 영향 없음).
+- 성공하면 깜짝 퀘스트 `SURPRISE_COOKIE`가 진행됩니다 (10장).
 
 ### GET /monsters/{id}/line — 말걸기
 
@@ -501,6 +524,8 @@ v8부터 성공하면 오늘의 퀘스트 `DAILY_TALK`이 진행됩니다 (10장
 
 필드가 1마리일 때 넣기, 5마리일 때 꺼내기는 422 `FIELD_LIMIT`. 대화 상대도 가방에 넣을 수 있습니다.
 
+v13부터 위치가 실제로 바뀌면 깜짝 퀘스트 `SURPRISE_MOVE`가 진행됩니다 (10장). 응답은 그대로입니다.
+
 ### PUT /me/partner — 대화 상대 변경
 
 메인 팝업의 "대화 상대로"와 챗봇 상단 선택이 같이 씁니다.
@@ -512,6 +537,8 @@ v8부터 성공하면 오늘의 퀘스트 `DAILY_TALK`이 진행됩니다 (10장
 { "partnerMonsterId": 12 }
 ```
 
+v13부터 대화 상대가 실제로 바뀌면 깜짝 퀘스트 `SURPRISE_PARTNER`가 진행됩니다 (10장). 응답은 그대로입니다.
+
 ### GET /shop/items — 상점 목록
 
 ```json
@@ -521,13 +548,15 @@ v8부터 성공하면 오늘의 퀘스트 `DAILY_TALK`이 진행됩니다 (10장
   "items": [
     { "code": "POTION_S", "name": "하급 경험치 물약", "shortName": "하급", "price": 20,
       "effectType": "MONSTER_EXP", "effectValue": 20 },
+    { "code": "COOKIE", "name": "쿠키", "shortName": "쿠키", "price": 10,
+      "effectType": "AFFECTION", "effectValue": 2 },
     { "code": "BALL", "name": "성실볼", "shortName": "성실볼", "price": 50,
       "effectType": "CAPTURE", "effectValue": 1 }
   ]
 }
 ```
 
-가격·효과 값은 shop\_item 시드를 따릅니다.
+가격·효과 값은 shop\_item 시드를 따릅니다. 목록 순서는 물약 → **쿠키(v13)** → 성실볼입니다. `effectType: "AFFECTION"` = 몬스터 호감도 (`effectValue`는 표시용 — 실제로 오르는 양은 설정 `affection_feed_gain`).
 
 ### POST /shop/purchases — 아이템 구매
 
@@ -543,6 +572,7 @@ v8부터 성공하면 오늘의 퀘스트 `DAILY_TALK`이 진행됩니다 (10장
 - 응답의 `quantity`는 구매 후 가방에 있는 개수입니다.
 - 요청 `quantity`는 1\~99. 범위를 벗어나면 400.
 - 골드가 부족하면 422 `NOT_ENOUGH_GOLD`.
+- v13부터 `POTION_S`를 사면 깜짝 퀘스트 `SURPRISE_BUY_POTION`이 진행됩니다 (10장). 응답은 그대로입니다. `COOKIE`도 이 요청으로 삽니다.
 
 ### GET /inventory — 가방 아이템 조회
 
@@ -935,7 +965,7 @@ v8부터 성공하면 오늘의 퀘스트 `DAILY_TALK`이 진행됩니다 (10장
 
 ### POST /explores — 탐색하기·다시 탐색
 
-헤더 `Idempotency-Key` 필요.
+헤더 `Idempotency-Key` 필요. v13부터 탐색이 성공하면 (결과 무관) 깜짝 퀘스트 `SURPRISE_EXPLORE`가 진행됩니다 (10장).
 
 **등장 규칙**
 - 탐색 결과는 셋입니다: 꽝(`MISS`), 가진 종(`DUPLICATE`), 안 가진 종(`ENCOUNTER`).
@@ -1104,6 +1134,7 @@ v8부터 성공하면 오늘의 퀘스트 `DAILY_TALK`이 진행됩니다 (10장
 - `OWNED`·`SEEN`은 이미지를 그대로 보여줍니다. `SEEN`에는 레벨이 없습니다.
 - `UNKNOWN`은 이름·`speciesId`·원본 이미지를 보내지 않고, 실루엣 이미지(`silhouetteUrl`)와 해금 정보만 보냅니다. 원본 이미지 주소를 응답에 넣으면 앱을 거치지 않고 볼 수 있으므로 실루엣은 서버가 별도 파일로 제공합니다.
 - `unlocked`가 false면 앱은 "카테고리 Lv.{unlockLevel}에 등장"을 보여줄 수 있습니다.
+- v13부터 이 조회가 성공하면 깜짝 퀘스트 `SURPRISE_DEX_VIEW`가 진행됩니다 (10장). GET이지만 기록이 남는 예외입니다 (`GET /monsters/{id}/line`과 같음).
 
 ### GET /dex/species/{speciesId} — 도감 몬스터 상세
 
@@ -1309,7 +1340,7 @@ v8부터 성공하면 오늘의 퀘스트 `DAILY_TALK`이 진행됩니다 (10장
 - `lockReason`은 `LOCKED`일 때만: `NO_TIMER_HABIT` — 진행 중인 시간 습관(측정 단위 "분", 타이머를 쓸 수 있는 습관)이 없음.
 - `progress`가 `target`에 닿는 순간 **선물함에 `rewardGold`짜리 선물이 생깁니다** (v10, 11장). 골드는 사용자가 선물을 받을 때 지갑에 들어갑니다 (원장 사유 `QUEST_DAILY`). `DONE`은 "완료 · 선물함으로 보냄"이고, 받았는지와 무관합니다. (v8 ~ v9: 완료 순간 지갑에 바로 지급, 수령 API 없음)
 - 설정 `quest_enabled`가 false면 `{ "businessDate": …, "enabled": false, "daily": [] }`이고 진행 · 지급도 멈춥니다.
-- 깜짝 · 월간 칸은 다음 판에서 같은 응답에 더합니다.
+- 주간 · 월간 · 깜짝 칸은 같은 응답에 더해집니다 (아래).
 
 **이번 주 퀘스트 (v9)** — 같은 응답에 `weekStart` · `weekly`
 
@@ -1333,12 +1364,40 @@ v8부터 성공하면 오늘의 퀘스트 `DAILY_TALK`이 진행됩니다 (10장
   "monthly": { "monthStart": "2026-11-01", "completed": 7, "target": 20, "badgeEarned": false }
 ```
 
-- 그달 **완료한 퀘스트 수**(일일 · 주간, 다음 판에서 깜짝도)를 1개씩 셉니다. 점수 합이 아니라 개수, 선물을 받았는지와 무관합니다.
+- 그달 **완료한 퀘스트 수**(일일 · 주간만 — **깜짝은 세지 않음**, D-105)를 1개씩 셉니다. 점수 합이 아니라 개수, 선물을 받았는지와 무관합니다.
 - **완료한 날의 달**로 셉니다 — 지난달에 시작한 주간 퀘스트를 이번 달에 끝내면 이번 달 1개. 매월 1일 00시에 새로 시작합니다.
 - `completed`가 `target`(설정 `quest_monthly_target`, 20)에 닿으면 그 순간 배지를 받고 **선물함에 성실볼**(`quest_monthly_ball_reward`, 1개)이 생깁니다 — `source: "QUEST_MONTHLY"`, `gold` 0, `itemCode: "BALL"`, 제목 예 "2026년 11월 배지". 한 달에 한 번.
 - `completed`는 목표를 넘어도 계속 셉니다 (진행바는 앱이 `min(completed, target)`으로). `badgeEarned`는 그달 배지를 받았는지.
 - 이 기능이 생기기 전에 그달 완료한 퀘스트도 셉니다 (그달 처음 셀 때 기록에서 시작값을 채움).
 - `quest_enabled` false면 `"monthly": null`입니다.
+
+**오늘의 깜짝 퀘스트 (v13)** — 같은 응답에 `surprise`
+
+```json
+  "surprise": { "code": "SURPRISE_PET_TWO", "title": "오늘은 둘이서", "progress": 1, "target": 2, "rewardGold": 3, "status": "IN_PROGRESS" }
+```
+
+- 오늘 깜짝이 없으면 `"surprise": null`입니다 (놓친 날 · 안 나온 날을 표시하지 않음 — 기획 원칙 "실패 비처벌"). `quest_enabled` false여도 `null`.
+- `status`는 `IN_PROGRESS` · `DONE`만 (잠금 없음 — 지금 할 수 없는 후보는 처음부터 고르지 않습니다).
+- **언제 나오나 (D-105)**: 그날 일일 퀘스트를 처음 만드는 순간 **한 번** 굴려서 정합니다 — 확률 `quest_surprise_chance`(0.5, 하루 최대 1개, **주 상한 없음**). 정해지면 그날 줄로 저장되어, 다시 조회해도 · 하루 중간에 조건이 바뀌어도 같습니다. 00시가 지나면 사라지고 놓쳐도 기록 · 표시가 없습니다.
+- 후보 10개 · 조건 · 판정 (표의 "등장 조건"을 지금 못 채우면 그날 후보에서 뺍니다. 새로 시작하면 몬스터가 1마리라 중요):
+
+| 코드 | 이름 | 목표 | 진행이 오르는 때 | 등장 조건 |
+| --- | --- | --- | --- | --- |
+| `SURPRISE_PET_TWO` | 오늘은 둘이서 | 2 | 오늘 **서로 다른 몬스터 2마리** 쓰다듬기 (기록에서 셈) | 몬스터 2마리 이상 |
+| `SURPRISE_COOKIE` | 한 입만 | 1 | 쿠키 주기 성공 (`feed` · `COOKIE`) | 오늘 쿠키를 아직 안 먹은 몬스터가 있음 |
+| `SURPRISE_EXPLORE` | 풀숲의 부름 | 1 | 탐색 1번 (`POST /explores`) | 없음 |
+| `SURPRISE_MOVE` | 이사 가는 날 | 1 | 가방 ↔ 필드 이동 1번 (`PATCH /monsters/{id}/location`) | 몬스터 2마리 이상 |
+| `SURPRISE_PARTNER` | 새 단짝 | 1 | 대화 상대 바꾸기 (`PUT /me/partner`, 실제로 바뀔 때) | 몬스터 2마리 이상 |
+| `SURPRISE_BUY_POTION` | 장바구니 구경 | 1 | `POTION_S` 구매 | 없음 |
+| `SURPRISE_TALK_THREE` | 수다 떨기 | 3 | 오늘 **서로 다른 몬스터 3마리**에게 말 걸기 (`GET /monsters/{id}/line`) | 몬스터 3마리 이상 |
+| `SURPRISE_PLAY` | 놀이 시간 | 1 | 놀아주기 | 없음 |
+| `SURPRISE_DRAG_TWO` | 번쩍 들어올리기 | 2 | 오늘 **서로 다른 몬스터 2마리** 끌기 | 필드에 2마리 이상 |
+| `SURPRISE_DEX_VIEW` | 도감 산책 | 1 | 도감 카테고리 상세 열기 (`GET /dex/categories/{code}`) | 없음 |
+
+- 이름 · 보상(전부 **3G**)은 시드(`quest.quest_def`, kind `SURPRISE`)에 있고 이름은 `[가정]`입니다.
+- 목표에 닿는 순간 **선물함에 3G 선물**이 생깁니다 (`source: "QUEST_SURPRISE"`, 제목 = 퀘스트 이름, 받을 때 원장 `QUEST_SURPRISE`).
+- **세지 않는 곳 (D-105)**: 월간 배지(그달 20개)와 업적 `QUEST_DONE`에는 깜짝 완료를 넣지 않습니다. 완벽한 하루 · 한 주도 일일 · 주간만 봅니다.
 
 ### GET /quests/badges — 월간 배지 보관함 (v11)
 
@@ -1369,7 +1428,7 @@ v8부터 성공하면 오늘의 퀘스트 `DAILY_TALK`이 진행됩니다 (10장
 
 ## 11. 선물함 (v10)
 
-퀘스트 계열 보상(일일 · 주간, 다음 판에서 월간 배지 · 업적 · 깜짝)은 지갑 · 가방에 바로 들어가지 않고 **선물함에 한 줄씩 쌓였다가, 사용자가 받을 때** 들어갑니다. 사용자가 직접 한 요청의 결과로 보이는 보상(체크인 · 레벨업 · 기간 보너스 · 목표 · 탐색 중복 골드)은 지금처럼 즉시 지급합니다 (D-89).
+퀘스트 계열 보상(일일 · 주간 · 월간 배지 · 업적 · 깜짝)은 지갑 · 가방에 바로 들어가지 않고 **선물함에 한 줄씩 쌓였다가, 사용자가 받을 때** 들어갑니다. 사용자가 직접 한 요청의 결과로 보이는 보상(체크인 · 레벨업 · 기간 보너스 · 목표 · 탐색 중복 골드)은 지금처럼 즉시 지급합니다 (D-89).
 
 - 선물은 **같은 출처에서 한 번만** 생깁니다 (예: 같은 퀘스트가 두 번 완료 처리돼도 하나).
 - 금액은 선물이 생길 때 고정됩니다. **유효기간은 없습니다.**
@@ -1390,7 +1449,7 @@ v8부터 성공하면 오늘의 퀘스트 `DAILY_TALK`이 진행됩니다 (10장
 ```
 
 - **받지 않은 선물만**, 최신순. 비었으면 `"gifts": []`. 페이지 나눔 없음.
-- `source`: `QUEST_DAILY` · `QUEST_WEEKLY` · `QUEST_MONTHLY`(v11, 월간 배지 성실볼) · `QUEST_ACHIEVEMENT`(v12, 업적 골드 — 제목 예 "업적: 기록하는 모험가") (다음 판에서 늘어남). 앱은 아이콘 고르기에만 씁니다.
+- `source`: `QUEST_DAILY` · `QUEST_WEEKLY` · `QUEST_MONTHLY`(v11, 월간 배지 성실볼) · `QUEST_ACHIEVEMENT`(v12, 업적 골드 — 제목 예 "업적: 기록하는 모험가") · `QUEST_SURPRISE`(v13, 깜짝 퀘스트 3G — 제목 예 "오늘은 둘이서") (다음 판에서 늘어남). 앱은 아이콘 고르기에만 씁니다.
 - 아이템 선물이면 `itemCode` · `itemName` · `quantity`가 채워집니다 (예: `"itemCode": "BALL", "itemName": "성실볼", "quantity": 1`). 골드와 아이템이 함께 있을 수도 있습니다.
 
 ### POST /gifts/{giftId}/claim — 받기
@@ -1456,7 +1515,7 @@ v8부터 성공하면 오늘의 퀘스트 `DAILY_TALK`이 진행됩니다 (10장
 | `PET_COUNT` · `PLAY_COUNT` | 쓰다듬기 · 놀아주기 누적 | 10 / 50 / 200 | 기록된 쓰다듬기 · 놀아주기 수 (몬스터마다 하루 1번) |
 | `DRAG_COUNT` | 끌어 옮기기 누적 | 20 / 100 | 기록된 끌기 수 (`gain` 0도 셈, 몬스터마다 하루 1번) |
 | `DEX_COUNT` | 도감 수집 | 5 / 10 / 20 / 28(전 종) | 가진 종 수 (`dexCount`) |
-| `QUEST_DONE` | 퀘스트 누적 완료 | 50 / 200 | 완료한 퀘스트 수 (일일 · 주간) |
+| `QUEST_DONE` | 퀘스트 누적 완료 | 50 / 200 | 완료한 퀘스트 수 (일일 · 주간만 — 깜짝은 세지 않음, v13 D-105) |
 | `MONTHLY_BADGES` | 월간 배지 수집 | 1 / 3 / 6 / 12 | 받은 월간 배지 수 |
 | `PERFECT_DAY` | 완벽한 하루 | 1회 | 하루의 일일 퀘스트 중 **잠기지 않은 것**을 모두 완료 |
 | `PERFECT_WEEK` | 완벽한 한 주 | 1회 | 한 주의 주간 퀘스트 중 **잠기지 않은 것**을 모두 완료 |
@@ -1484,7 +1543,7 @@ v8부터 성공하면 오늘의 퀘스트 `DAILY_TALK`이 진행됩니다 (10장
 | 409 | `EMAIL_TAKEN` | 이메일 가입으로 이미 가입된 이메일 |
 | 409 | `EMAIL_REGISTERED_WITH_OTHER_METHOD` | 다른 가입 방법으로 가입된 이메일 (`provider` 포함) |
 | 409 | `ALREADY_ONBOARDED` | 이미 온보딩 완료 |
-| 409 | `ALREADY_DONE_TODAY` | 오늘 이미 쓰다듬기·놀아주기 |
+| 409 | `ALREADY_DONE_TODAY` | 오늘 이미 쓰다듬기·놀아주기 · 이미 쿠키를 먹은 몬스터 · 호감도 최대인 몬스터에게 쿠키 (쿠키는 쓰이지 않음, v13) |
 | 409 | `ALREADY_SUBMITTED` | 오늘 체크인 이미 제출 |
 | 409 | `NO_ACTIVE_HABIT` | 체크인 대상 습관 없음 |
 | 409 | `CHECKIN_REQUIRED` | 체크인 전 탐색·대사 요청 |
@@ -1516,6 +1575,14 @@ v8부터 성공하면 오늘의 퀘스트 `DAILY_TALK`이 진행됩니다 (10장
 | 429 | `AI_RATE_LIMITED` | 하루 AI 해석 호출 한도 초과 (v6) |
 
 ## DB·시드에 반영할 것
+
+**v13 → 스키마 · 시드 v1.16 (반영함, 12-02)**
+- [x] `shop.item_effect`에 `AFFECTION` · `shop.shop_item`에 `COOKIE`(10G, 효과 `AFFECTION` 2, 순서 = 물약 다음 · 성실볼 앞 — 성실볼 순서는 4 → 5)
+- [x] `monster.affection_action.action_type`에 `FEED` (하루 1회는 기존 기본 키)
+- [x] `quest.user_quest_target` 새로: 깜짝 퀘스트가 "서로 다른 몬스터"를 센 몬스터만 적음 (지금은 말 걸기 3마리). 다른 스키마(monster) FK는 걸지 않음
+- [x] 시드: 깜짝 퀘스트 10개 (kind `SURPRISE`, 각 3G) · 설정 키 `affection_feed_gain` 2 · `quest_surprise_chance` 0.5 (주 상한 키는 만들지 않음)
+- [x] 원장 사유 · 선물 출처 `QUEST_SURPRISE` (`source_ref` = `user_quest.id`, 원장 `ref_id` = 선물 id)
+- 이미 만든 DB는 `backend/db/migrate-v1.16.sql`을 한 번 실행 (기존 데이터는 바꾸지 않음)
 
 **v12 → 스키마 · 시드 v1.15 (반영함, 11-29)**
 - [x] `quest.achievement_def`(업적 — 코드 · 이름 · 순서) · `quest.achievement_stage`(단계 — 기준값 · 칭호(서로 다름) · 골드) · `quest.user_achievement`(사용자 · 업적 · 단계 1줄, 같은 단계 두 번 불가, 트리거로 수정 금지)

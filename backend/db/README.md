@@ -1,6 +1,37 @@
 # DB 공식 설계 메모 — 앱 · 서버에 맞추기
 
-## v1.15 (2026-11-29) — 지금 기준 (API 명세 v12 — 업적 · 칭호 1차, D-102)
+## v1.16 (2026-12-02) — 지금 기준 (API 명세 v13 — 깜짝 퀘스트 + 쿠키, D-105 · D-106)
+
+윤서 요청(12-02)으로 Claude가 썼다. 근거는 `docs/제안/2026-12-02-깜짝퀘스트-쿠키.md` · 퀘스트 6단계(`docs/quest/6-깜짝퀘스트.md`).
+
+**바뀐 것**
+- 쿠키: `shop.item_effect`에 `AFFECTION` · `shop.shop_item`에 `COOKIE`(10G, 효과 `AFFECTION` 2, 순서 4) — **성실볼 순서는 4 → 5**. `monster.affection_action.action_type`에 `FEED` (하루 1회는 기존 기본 키). 오르는 양은 설정 `affection_feed_gain` 2 (`effect_value` 2는 표시용 — verify S-42가 같은지 본다)
+- 새 테이블 `quest.user_quest_target(user_quest_id, user_monster_id)` — 깜짝 퀘스트가 "서로 다른 몬스터"를 센 몬스터만 적는다 (지금은 말 걸기 3마리). 다른 스키마 FK 없음 — S-1 쌍 수는 그대로
+- 깜짝 퀘스트는 새 테이블 없이 `quest.user_quest` 줄 (`quest_def.kind = 'SURPRISE'`는 v1.11부터 허용) — 시드 10개, 각 3G, 이름 `[가정]`
+- 원장 사유 · 선물 출처 `QUEST_SURPRISE` (`source_ref` = `user_quest.id`, 원장 `ref_id` = 선물 id)
+- 설정 키 2개: `affection_feed_gain` 2 · `quest_surprise_chance` **0.5** `[가정]` (하루 최대 1개 · **주 상한 키는 만들지 않는다**, D-105)
+- `verify.sql`: S-42 쿠키 시드 · S-43 깜짝 시드 · S-44 설정 · S-45 깜짝 선물 출처 + 검사 8개 (FEED 하루 1회 · 센 몬스터 표 · 깜짝 선물 UNIQUE 등) = **+12**, S-36 출처 5개. 닫힌 집합 확장 시험이 `FEED`를 "정의 안 된 값" 예로 쓰던 것을 `HUG`로 바꿨다 (FEED가 정식 값이 돼서)
+
+**검증 (12-02)**
+- 임시 PostgreSQL 16 새 DB(`schema → seed → schema_later → verify → verify_later`) **263개 모두 통과** (251 + 새 12)
+- v1.15 DB(`HEAD`의 schema · seed)에 `migrate-v1.16.sql` **두 번** → `schema_later` → 새 `verify` · `verify_later` 263개 통과. 확인 줄 `1 | 5 | 1 | 10 | 2 | 1 | 1 | 0` (쿠키 · 성실볼 순서 · FEED 제약 · 깜짝 10개 · 설정 2 · 원장 사유 · 선물 출처 · 센 몬스터 줄)
+- **Supabase는 아직** — 사용자가 확인 쿼리(아래)를 돌려 결과를 준 뒤 적용
+
+**이미 만든 DB에 적용** — `backend/db/migrate-v1.16.sql`을 한 번 (v1.15 적용 뒤, 두 번 실행해도 안전). **기존 사용자 데이터는 바꾸지 않는다.** 새 서버는 `affection_feed_gain` · `quest_surprise_chance` 키가 없으면 뜨지 않으므로 **새 서버 배포보다 먼저**.
+
+**Supabase 확인 쿼리 (적용 전, 결과를 알려 주기)** — 이미 v1.16인지 · 옛 CHECK 이름이 맞는지 · `COOKIE`가 먼저 들어가 있지 않은지:
+```sql
+SELECT
+  (SELECT count(*) FROM shop.shop_item WHERE code = 'COOKIE')                                  AS cookie_exists,      -- 0이어야 새로 들어감
+  (SELECT sort_order FROM shop.shop_item WHERE code = 'BALL')                                  AS ball_order,         -- 4 (이미 5면 한 번 돌린 것)
+  (SELECT string_agg(pg_get_constraintdef(oid), ' / ') FROM pg_constraint
+     WHERE conname = 'affection_action_action_type_check')                                      AS action_type_check,  -- PET, PLAY, DRAG만 (이름이 안 나오면 NULL — 알려 주기)
+  (SELECT count(*) FROM quest.quest_def WHERE kind = 'SURPRISE')                               AS surprise_defs,      -- 0
+  (SELECT count(*) FROM config.balance_config WHERE key IN ('affection_feed_gain','quest_surprise_chance')) AS config_keys, -- 0
+  (SELECT to_regclass('quest.user_quest_target') IS NOT NULL)                                  AS target_table;       -- false
+```
+
+## v1.15 (2026-11-29) — (API 명세 v12 — 업적 · 칭호 1차, D-102)
 
 윤서 요청(11-29)으로 Claude가 썼다. 근거는 `docs/제안/2026-11-29-업적-칭호-1차.md` · 퀘스트 5단계(`docs/quest/5-업적-칭호-1차.md`).
 

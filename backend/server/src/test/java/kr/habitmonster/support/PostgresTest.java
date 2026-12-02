@@ -49,7 +49,10 @@ public abstract class PostgresTest {
 		.withEnv("TZ", "Asia/Seoul")
 		// 이미지가 처음 뜰 때 이 폴더의 .sql을 이름 순서대로 적용한다 (오류가 나면 컨테이너가 실패)
 		.withCopyFileToContainer(sql("schema.sql"), "/docker-entrypoint-initdb.d/10-schema.sql")
-		.withCopyFileToContainer(sql("seed.sql"), "/docker-entrypoint-initdb.d/20-seed.sql");
+		.withCopyFileToContainer(sql("seed.sql"), "/docker-entrypoint-initdb.d/20-seed.sql")
+		// 테스트 DB에만: 깜짝 퀘스트 등장 확률 0 (다른 테스트가 흔들리지 않게) — 파일 설명 참고
+		.withCopyFileToContainer(MountableFile.forClasspathResource("test-overrides.sql"),
+				"/docker-entrypoint-initdb.d/30-test-overrides.sql");
 
 	static {
 		POSTGRES.start();

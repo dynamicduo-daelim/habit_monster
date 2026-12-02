@@ -36,10 +36,11 @@ public class BalanceConfig {
 		"explore_unowned_multiplier", "duplicate_gold", "capture_rate",
 		"monster_exp_per_level", "monster_max_level", "evolve_levels", "field_max", "field_min",
 		"affection_max", "affection_tiers", "affection_pet_gain", "affection_play_gain", "affection_drag_gain",
-		"starter_affection",
+		"affection_feed_gain", "starter_affection",
 		"timer_max_minutes", "self_report_max_score", "exp_coef_ratio", "exp_coef_range", "exp_coef_binary",
 		"exp_coef_verified", "ai_daily_call_limit", "ai_min_confidence",
-		"quest_enabled", "quest_weekly_rate_threshold", "quest_monthly_target", "quest_monthly_ball_reward");
+		"quest_enabled", "quest_weekly_rate_threshold", "quest_monthly_target", "quest_monthly_ball_reward",
+		"quest_surprise_chance");
 
 	/**
 	 * 시드에 있지만 이 클래스가 읽지 않는 키 — 다른 곳에서 정하거나(업무 날짜는 {@code application.properties}),
@@ -153,6 +154,8 @@ public class BalanceConfig {
 	public int affectionPlayGain() { return integer("affection_play_gain"); }
 	/** 필드 끌기 (몬스터마다 하루 1회, v1.10 · D-86). */
 	public int affectionDragGain() { return integer("affection_drag_gain"); }
+	/** 쿠키(간식) 주기 (몬스터마다 하루 1개, v1.16 · D-106). */
+	public int affectionFeedGain() { return integer("affection_feed_gain"); }
 	public int starterAffection() { return integer("starter_affection"); }
 
 	// ---------- 퀘스트 (v1.11) ----------
@@ -164,6 +167,8 @@ public class BalanceConfig {
 	public int questMonthlyTarget() { return integer("quest_monthly_target"); }
 	/** 월간 배지 보상 성실볼 개수 — 선물함으로 (v1.14). */
 	public int questMonthlyBallReward() { return integer("quest_monthly_ball_reward"); }
+	/** 깜짝 퀘스트 하루 등장 확률 — 하루 최대 1개, 주 상한 없음 (v1.16, D-105). */
+	public double questSurpriseChance() { return values.get("quest_surprise_chance").asDouble(); }
 
 	/** 진화 단계: 0 기본 · 1 1차 · 2 최종 = 넘은 진화 레벨 수. */
 	public int stageOf(int level) {

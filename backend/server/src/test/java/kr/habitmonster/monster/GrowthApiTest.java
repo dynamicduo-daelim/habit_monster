@@ -122,6 +122,65 @@ class GrowthApiTest extends PostgresTest {
 			.andExpect(jsonPath("$.evolved").value(true));
 	}
 
+	// ---------- 쿠키 (v13, D-106): 호감도 +2, 몬스터당 하루 1개 ----------
+	@Test
+	void 쿠키를_먹이면_호감도_2_경험치는_그대로_하루_한_번() throws Exception {
+		String access = onboardedUser(E);
+		long monkey = monster(E, 1);
+		potions(E, "COOKIE", 2);
+		int before = affection(monkey);
+		feed(access, monkey, "COOKIE").andExpect(status().isOk())
+			.andExpect(jsonPath("$.expGained").value(0))
+			.andExpect(jsonPath("$.levelBefore").value(1))
+			.andExpect(jsonPath("$.levelAfter").value(1))
+			.andExpect(jsonPath("$.evolved").value(false))
+			.andExpect(jsonPath("$.remainingQuantity").value(1))
+			.andExpect(jsonPath("$.affectionGain").value(2))
+			.andExpect(jsonPath("$.affection").value(before + 2));
+		assertThat(affection(monkey)).isEqualTo(before + 2);
+		assertThat(jdbc.queryForObject("select count(*) from monster.monster_growth_log", Integer.class)).isZero();
+
+		// 같은 몬스터에게 또 — 409, 쿠키는 소비되지 않는다
+		feed(access, monkey, "COOKIE").andExpect(status().isConflict())
+			.andExpect(jsonPath("$.code").value("ALREADY_DONE_TODAY"));
+		assertThat(potionCount("COOKIE")).isEqualTo(1);
+		assertThat(affection(monkey)).isEqualTo(before + 2);
+
+		// 다른 몬스터는 따로 하루 한 번
+		feed(access, monster(E, 6), "COOKIE").andExpect(status().isOk())
+			.andExpect(jsonPath("$.remainingQuantity").value(0));
+	}
+
+	@Test
+	void 쿠키는_호감도_가득이면_409_남은_만큼만_오르고_물약과_달리_최대_레벨도_먹는다() throws Exception {
+		String access = onboardedUser(E);
+		long monkey = monster(E, 1);
+		potions(E, "COOKIE", 3);
+		jdbc.update("update monster.user_monster set affection = 99, exp_total = 2375, level = 20 where id = ?", monkey);
+		feed(access, monkey, "COOKIE").andExpect(status().isOk()) // 최대 레벨이어도 쿠키는 된다
+			.andExpect(jsonPath("$.affectionGain").value(1))
+			.andExpect(jsonPath("$.affection").value(100));
+		jdbc.update("delete from monster.affection_action where user_monster_id = ?", monkey); // 하루 제한을 걷어 가득 찬 쪽만 본다
+		feed(access, monkey, "COOKIE").andExpect(status().isConflict())
+			.andExpect(jsonPath("$.code").value("ALREADY_DONE_TODAY"));
+		assertThat(potionCount("COOKIE")).isEqualTo(2);
+		feed(access, monkey, "POTION_S").andExpect(status().isUnprocessableContent()) // 물약은 그대로 MAX_LEVEL
+			.andExpect(jsonPath("$.code").value("MAX_LEVEL"));
+	}
+
+	@Test
+	void 쿠키가_없으면_422이고_물약_응답에는_호감도_칸이_null() throws Exception {
+		String access = onboardedUser(E);
+		long monkey = monster(E, 1);
+		feed(access, monkey, "COOKIE").andExpect(status().isUnprocessableContent());
+		assertThat(jdbc.queryForObject("select count(*) from monster.affection_action where action_type = 'FEED'",
+				Integer.class)).isZero(); // 거절된 쿠키는 기록도 남지 않는다
+		potions(E, "POTION_S", 1);
+		feed(access, monkey, "POTION_S").andExpect(status().isOk())
+			.andExpect(jsonPath("$.affectionGain").doesNotExist())
+			.andExpect(jsonPath("$.affection").doesNotExist());
+	}
+
 	@Test
 	void 최대_레벨이면_422_물약은_그대로() throws Exception {
 		String access = onboardedUser(E);

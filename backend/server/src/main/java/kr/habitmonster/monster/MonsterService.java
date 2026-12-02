@@ -318,9 +318,12 @@ public class MonsterService {
 	public record FeedRequest(String itemCode) {
 	}
 
-	/** {@code POST /monsters/{id}/feed} 응답 (명세 그대로). */
+	/**
+	 * {@code POST /monsters/{id}/feed} 응답 (명세 그대로). 뒤의 세 칸은 쿠키(v13)일 때만 값이 있고 물약이면 null —
+	 * 칸만 늘어서 옛 앱은 영향이 없다.
+	 */
 	public record Fed(int expGained, int levelBefore, int levelAfter, int stageBefore, int stageAfter, boolean evolved,
-			int remainingQuantity) {
+			int remainingQuantity, Integer affectionGain, Integer affection, String affectionTier) {
 	}
 
 	public record AffectionRequest(String action) {
@@ -351,6 +354,7 @@ public class MonsterService {
 	}
 
 	/**
+	 * 간식 주기 — 물약(경험치) 또는 쿠키(호감도, v13 · D-106).
 	 * 물약 먹이기 (명세 이름은 "간식 주기"). 몬스터 사용자 잠금 → 내 몬스터 · 최대 레벨 확인 → 물약 1개(상점 모듈, {@code FEED:<키>})
 	 * → 경험치 · 레벨(레벨당 {@code monster_exp_per_level}, 최대 {@code monster_max_level}) · 진화 단계 → 성장 기록.
 	 * 레벨은 내려가지 않는다 (DB 원칙 6).
@@ -361,6 +365,9 @@ public class MonsterService {
 	public Fed feed(long userId, long userMonsterId, UUID key, FeedRequest req) {
 		monsters.lockMonsterUser(userId);
 		MonsterRow m = mine(userId, userMonsterId);
+		if (ShopService.COOKIE.equals(req.itemCode())) {
+			return feedCookie(userId, m, key);
+		}
 		int exp = Optional.ofNullable(req.itemCode()).flatMap(shop::potionExp)
 			.orElseThrow(() -> new ApiException(ErrorCode.INVALID_REQUEST));
 		if (m.level() >= config.monsterMaxLevel()) {
@@ -373,7 +380,32 @@ public class MonsterService {
 		monsters.insertGrowthLog(m.userMonsterId(), potion.consumptionId(), exp, total, m.level(), level);
 		int stageBefore = config.stageOf(m.level());
 		int stageAfter = config.stageOf(level);
-		return new Fed(exp, m.level(), level, stageBefore, stageAfter, stageAfter > stageBefore, potion.remaining());
+		return new Fed(exp, m.level(), level, stageBefore, stageAfter, stageAfter > stageBefore, potion.remaining(), null,
+				null, null);
+	}
+
+	/**
+	 * 쿠키 먹이기 (v13, D-106): 호감도 {@code affection_feed_gain}만 오른다 (경험치 · 레벨은 그대로 — 최종형에게도 줄 수 있다).
+	 * <b>쿠키를 쓰기 전에</b> 거절을 가린다: 호감도가 이미 최대이거나 오늘 이미 쿠키를 먹은 몬스터면 409 {@code ALREADY_DONE_TODAY}이고
+	 * 쿠키는 그대로다. 오늘 쿠키 기록은 (몬스터, 날짜, FEED) 기본 키라 동시에 와도 하나만 들어가고, 쿠키가 없으면(422)
+	 * 트랜잭션이 되돌아가 기록도 남지 않는다.
+	 */
+	private Fed feedCookie(long userId, MonsterRow m, UUID key) {
+		if (m.affection() >= config.affectionMax()) {
+			throw new ApiException(ErrorCode.ALREADY_DONE_TODAY, "호감도가 가득 찼어요. 쿠키는 그대로 있어요");
+		}
+		LocalDate today = dates.today();
+		int gain = Math.min(config.affectionFeedGain(), config.affectionMax() - m.affection());
+		if (!monsters.insertAffectionAction(m.userMonsterId(), today, "FEED", gain)) {
+			throw new ApiException(ErrorCode.ALREADY_DONE_TODAY, "오늘은 이미 쿠키를 먹었어요. 쿠키는 그대로 있어요");
+		}
+		Consumed cookie = shop.useCookie(userId, "FEED:" + key); // 없으면 422 — 위 기록도 함께 되돌아간다
+		int affection = m.affection() + gain;
+		monsters.updateAffection(m.userMonsterId(), affection);
+		events.publishEvent(new MonsterFed(userId, m.userMonsterId(), today)); // 깜짝 퀘스트 (D-105)
+		int stage = config.stageOf(m.level());
+		return new Fed(0, m.level(), m.level(), stage, stage, false, cookie.remaining(), gain, affection,
+				config.affectionTier(affection));
 	}
 
 	/**
@@ -451,6 +483,7 @@ public class MonsterService {
 			throw new ApiException(ErrorCode.FIELD_LIMIT);
 		}
 		monsters.updateLocation(m.userMonsterId(), to);
+		events.publishEvent(new MonsterMoved(userId, m.userMonsterId(), dates.today())); // 실제로 옮겼을 때만 (깜짝 퀘스트)
 		return new Moved(m.userMonsterId(), to, to.equals("FIELD") ? field + 1 : field - 1);
 	}
 
@@ -465,6 +498,7 @@ public class MonsterService {
 		if (!m.isPartner()) {
 			monsters.clearPartner(userId);
 			monsters.markPartner(m.userMonsterId());
+			events.publishEvent(new PartnerSet(userId, m.userMonsterId(), dates.today())); // 실제로 바뀌었을 때만 (깜짝 퀘스트)
 		}
 		return new PartnerChanged(m.userMonsterId());
 	}
@@ -501,6 +535,24 @@ public class MonsterService {
 	@Transactional(readOnly = true)
 	public int dexCount(long userId) {
 		return monsters.dexCount(userId);
+	}
+
+	/** 가진 몬스터 수 (필드 · 가방 모두). */
+	@Transactional(readOnly = true)
+	public int monsterCount(long userId) {
+		return monsters.monsterCount(userId);
+	}
+
+	/** 그날 그 행동({@code PET} · {@code DRAG} …)을 한 서로 다른 몬스터 수 (깜짝 퀘스트, D-105). */
+	@Transactional(readOnly = true)
+	public int actionMonsterCount(long userId, LocalDate day, String action) {
+		return monsters.actionMonsterCount(userId, day, action);
+	}
+
+	/** 그날 쿠키를 아직 안 먹은 몬스터 수 (깜짝 퀘스트 "한 입만"의 등장 조건). */
+	@Transactional(readOnly = true)
+	public int unfedCount(long userId, LocalDate day) {
+		return monsters.withoutActionCount(userId, day, "FEED");
 	}
 
 	/** 기록된 교감 수 — 행동({@code PET} · {@code PLAY} · {@code DRAG})별, 모든 몬스터 · 모든 날 (업적, D-102). */

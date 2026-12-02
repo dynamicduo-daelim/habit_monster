@@ -207,6 +207,28 @@ class MonsterRepository {
 			.param(userId).query(Integer.class).single();
 	}
 
+	/** 가진 몬스터 수 (필드 · 가방 모두) — 깜짝 퀘스트의 "몬스터 2마리 이상" 같은 등장 조건. */
+	int monsterCount(long userId) {
+		return db.sql("select count(*) from monster.user_monster where user_id = ?").param(userId).query(Integer.class).single();
+	}
+
+	/** 그날 그 행동을 한 서로 다른 몬스터 수 (깜짝 퀘스트 "서로 다른 몬스터 N마리"는 이 기록에서 다시 센다). */
+	int actionMonsterCount(long userId, LocalDate day, String action) {
+		return db.sql("""
+			select count(*) from monster.affection_action a join monster.user_monster m on m.id = a.user_monster_id
+			 where m.user_id = ? and a.action_date = ? and a.action_type = ?""")
+			.params(userId, day, action).query(Integer.class).single();
+	}
+
+	/** 그날 아직 그 행동(쿠키 FEED)을 안 한 몬스터 수. */
+	int withoutActionCount(long userId, LocalDate day, String action) {
+		return db.sql("""
+			select count(*) from monster.user_monster m
+			 where m.user_id = ? and not exists (select 1 from monster.affection_action a
+			        where a.user_monster_id = m.id and a.action_date = ? and a.action_type = ?)""")
+			.params(userId, day, action).query(Integer.class).single();
+	}
+
 	/** 기록된 교감 수 (행동별). */
 	int affectionCount(long userId, String action) {
 		return db.sql("""

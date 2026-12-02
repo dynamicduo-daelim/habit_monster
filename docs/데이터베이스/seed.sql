@@ -12,6 +12,7 @@
 -- v1.13 2026-11-26: 바뀐 것 없음 — 선물 출처 코드(gift.gift_source)는 원장 사유처럼 schema.sql에 있다 (API 명세 v10, D-89)
 -- v1.14 2026-11-26: 월간 배지 quest_monthly_target 20 · quest_monthly_ball_reward 1 (API 명세 v11, D-96)
 -- v1.15 2026-11-29: 업적 10종 · 단계 28개(칭호 · 골드) quest.achievement_def · achievement_stage (API 명세 v12, D-102)
+-- v1.16 2026-12-02: 쿠키(COOKIE 10G · 물약 다음 · 성실볼 앞) · 깜짝 퀘스트 10개(각 3G) · affection_feed_gain 2 · quest_surprise_chance 0.5 (API 명세 v13, D-105 · D-106)
 -- =====================================================================
 
 -- 카테고리 (HTML CATS)
@@ -61,7 +62,8 @@ INSERT INTO shop.shop_item (code, name, short_name, price, effect_type, effect_v
  ('POTION_S','하급 경험치 물약','하급',20,'MONSTER_EXP',20,1),
  ('POTION_M','중급 경험치 물약','중급',90,'MONSTER_EXP',100,2),
  ('POTION_L','상급 경험치 물약','상급',400,'MONSTER_EXP',500,3),
- ('BALL','성실볼','성실볼',50,'CAPTURE',1,4);   -- v1.5: 포획용
+ ('COOKIE','쿠키','쿠키',10,'AFFECTION',2,4),   -- v1.16: 간식 (호감도 +2는 설정 affection_feed_gain, 가격 10G는 D-90)
+ ('BALL','성실볼','성실볼',50,'CAPTURE',1,5);   -- v1.5: 포획용 (v1.16에서 순서 4 → 5)
 
 -- 몬스터 종 (v1.8: 앱 frontend/lib/data/catalog.dart의 새 픽셀 그림 28종 — 결정 D-16)
 --   id = 카테고리 순서(ex · st · fd · md · sl · mn)대로 1 ~ 28, 카테고리마다 첫 번째가 스타터
@@ -407,6 +409,7 @@ INSERT INTO config.balance_config (key, value, description) VALUES
  ('affection_pet_gain',         '1',          '쓰다듬기 (하루 1회)'),
  ('affection_play_gain',        '2',          '놀아주기 (하루 1회)'),
  ('affection_drag_gain',        '1',          '필드에서 끌어 옮기기 (몬스터마다 하루 1회) (v1.10)'),
+ ('affection_feed_gain',        '2',          '쿠키(간식) 주기 (몬스터마다 하루 1개, D-79 · D-106) (v1.16)'),
  ('starter_affection',          '5',          '초기 몬스터 시작 호감도 (카테고리마다 1마리)'),
  ('freeze_after_days',          '7',          '동결 전환 미접속 일수 (동결 시 하락 대상은 I-07 미결)'),
  ('idempotency_ttl_hours',      '24',         '중복 요청 방지 키 보관 시간 (v1.7)'),
@@ -426,7 +429,8 @@ INSERT INTO config.balance_config (key, value, description) VALUES
  ('quest_enabled',              'true',       '퀘스트 켜기 (끄면 조회 · 진행 · 지급 모두 멈춤) (v1.11)'),
  ('quest_weekly_rate_threshold','80',         '주간 퀘스트 "성실도 N% 이상인 날"의 N — 첫 제출 성실도 기준 (v1.12)'),
  ('quest_monthly_target',       '20',         '월간 배지: 그달 퀘스트 완료 N개 — 베타 달성률 90% 넘으면 재검토 (v1.14)'),
- ('quest_monthly_ball_reward',  '1',          '월간 배지 보상 성실볼 개수 — 선물함으로 (v1.14)');
+ ('quest_monthly_ball_reward',  '1',          '월간 배지 보상 성실볼 개수 — 선물함으로 (v1.14)'),
+ ('quest_surprise_chance',      '0.5',        '깜짝 퀘스트 하루 등장 확률 [가정] — 하루 최대 1개 · 주 상한 없음 (v1.16, D-105)');
 
 -- 퀘스트 (v1.11, 기획 docs/기획/2026-11-12-퀘스트-시스템.md 4-1) — 제목 문구 [가정]
 INSERT INTO quest.quest_def (code, kind, title, target_count, reward_gold, sort_order) VALUES
@@ -437,6 +441,19 @@ INSERT INTO quest.quest_def (code, kind, title, target_count, reward_gold, sort_
  ('WEEKLY_ATTEND',     'WEEKLY','주 4일 출석',              4, 5, 11),   -- v1.12, 기획 4-2
  ('WEEKLY_GOOD_DAYS',  'WEEKLY','성실도 80% 이상인 날 2일',  2, 5, 12),
  ('WEEKLY_CATEGORIES', 'WEEKLY','카테고리 3곳 체크인',       3, 5, 13);
+
+-- 깜짝 퀘스트 10개 (v1.16, 기획 4-4 · 제안서 docs/제안/2026-12-02-깜짝퀘스트-쿠키.md) — 이름 [가정], 보상은 모두 3G
+INSERT INTO quest.quest_def (code, kind, title, target_count, reward_gold, sort_order) VALUES
+ ('SURPRISE_PET_TWO',    'SURPRISE','오늘은 둘이서',   2, 3, 21),
+ ('SURPRISE_COOKIE',     'SURPRISE','한 입만',         1, 3, 22),
+ ('SURPRISE_EXPLORE',    'SURPRISE','풀숲의 부름',     1, 3, 23),
+ ('SURPRISE_MOVE',       'SURPRISE','이사 가는 날',    1, 3, 24),
+ ('SURPRISE_PARTNER',    'SURPRISE','새 단짝',         1, 3, 25),
+ ('SURPRISE_BUY_POTION', 'SURPRISE','장바구니 구경',   1, 3, 26),
+ ('SURPRISE_TALK_THREE', 'SURPRISE','수다 떨기',       3, 3, 27),
+ ('SURPRISE_PLAY',       'SURPRISE','놀이 시간',       1, 3, 28),
+ ('SURPRISE_DRAG_TWO',   'SURPRISE','번쩍 들어올리기', 2, 3, 29),
+ ('SURPRISE_DEX_VIEW',   'SURPRISE','도감 산책',       1, 3, 30);
 
 -- 업적 1차 (v1.15, 기획 4-6 · 제안서 docs/제안/2026-11-29-업적-칭호-1차.md) — 칭호 이름 [가정]
 -- 골드는 체크인 · 도감만 (기획 4-6: 칭호 중심, 큰 마일스톤에만 골드). 도감 마지막 단계 = 전 종(28) — 종을 바꾸면 같이 (verify)

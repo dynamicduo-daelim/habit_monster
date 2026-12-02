@@ -5,11 +5,13 @@ import java.util.Optional;
 import java.util.UUID;
 
 import kr.habitmonster.common.ApiException;
+import kr.habitmonster.common.BusinessDates;
 import kr.habitmonster.common.ErrorCode;
 import kr.habitmonster.shop.ShopRepository.ItemRow;
 import kr.habitmonster.wallet.LedgerReason;
 import kr.habitmonster.wallet.WalletService;
 
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -19,6 +21,12 @@ public class ShopService {
 
 	/** 성실볼 (포획용) 아이템 코드. */
 	public static final String BALL = "BALL";
+
+	/** 쿠키(간식, 몬스터 호감도 +2) 아이템 코드 (v1.16, D-106). */
+	public static final String COOKIE = "COOKIE";
+
+	/** 하급 경험치 물약 — 깜짝 퀘스트 "장바구니 구경"이 이 코드를 산 것만 센다. */
+	public static final String POTION_S = "POTION_S";
 
 	/** 한 번에 살 수 있는 개수 (명세: 1 ~ 99). */
 	static final int MAX_QUANTITY = 99;
@@ -39,10 +47,14 @@ public class ShopService {
 
 	private final ShopRepository shop;
 	private final WalletService wallet;
+	private final BusinessDates dates;
+	private final ApplicationEventPublisher events;
 
-	ShopService(ShopRepository shop, WalletService wallet) {
+	ShopService(ShopRepository shop, WalletService wallet, BusinessDates dates, ApplicationEventPublisher events) {
 		this.shop = shop;
 		this.wallet = wallet;
+		this.dates = dates;
+		this.events = events;
 	}
 
 	@Transactional(readOnly = true)
@@ -88,6 +100,16 @@ public class ShopService {
 	@Transactional
 	public Consumed usePotion(long userId, String itemCode, String consumerKey) {
 		return use(userId, itemCode, consumerKey, ErrorCode.NO_ITEM);
+	}
+
+	/**
+	 * 쿠키 1개를 쓴다 (먹이기, {@code FEED:<키>}, v1.16). 쿠키인지 · 오늘 이미 먹었는지는 부르는 쪽이 쿠키를 쓰기 <b>전에</b> 확인한다.
+	 *
+	 * @throws ApiException 422 {@code NO_ITEM}
+	 */
+	@Transactional
+	public Consumed useCookie(long userId, String consumerKey) {
+		return use(userId, COOKIE, consumerKey, ErrorCode.NO_ITEM);
 	}
 
 	private Consumed use(long userId, String itemCode, String consumerKey, ErrorCode none) {
@@ -140,6 +162,7 @@ public class ShopService {
 		int quantity = shop.addToInventory(userId, item.code(), req.quantity());
 		int total = item.price() * req.quantity();
 		long gold = wallet.debit(userId, total, LedgerReason.SHOP_PURCHASE, String.valueOf(purchaseId)).balance();
+		events.publishEvent(new ItemPurchased(userId, item.code(), req.quantity(), dates.today())); // 깜짝 퀘스트 (D-105)
 		return new Purchased(purchaseId, total, gold, item.code(), quantity);
 	}
 }

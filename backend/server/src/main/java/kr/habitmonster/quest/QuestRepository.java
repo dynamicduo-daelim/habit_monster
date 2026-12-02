@@ -9,7 +9,7 @@ import java.util.Optional;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
-/** {@code quest.quest_def} · {@code quest.user_quest} · {@code quest.user_month}만 읽고 쓴다 (모듈 = 스키마). */
+/** {@code quest.quest_def} · {@code quest.user_quest} · {@code quest.user_quest_target} · {@code quest.user_month}만 읽고 쓴다 (모듈 = 스키마). */
 @Repository
 class QuestRepository {
 
@@ -30,15 +30,51 @@ class QuestRepository {
 	/**
 	 * 그 기간의 퀘스트 행을 만든다 (이미 있으면 그대로). 목표 · 보상은 지금 마스터 값으로 고정된다.
 	 * 동시에 두 요청이 만들어도 유니크 키 {@code (user_id, period_start, quest_code)}가 한 행만 남긴다.
+	 *
+	 * @return 이번에 새로 만든 행 수 — 0보다 크면 "그날(그 주) 처음 만든 트랜잭션"이다 (깜짝 퀘스트는 이때만 굴린다, D-84)
 	 */
-	void createMissing(long userId, LocalDate periodStart, String kind) {
-		db.sql("""
+	int createMissing(long userId, LocalDate periodStart, String kind) {
+		return db.sql("""
 			insert into quest.user_quest (user_id, period_start, quest_code, target, reward_gold)
 			select ?, ?, d.code, d.target_count, d.reward_gold
 			  from quest.quest_def d
 			 where d.kind = ? and d.is_active
 			on conflict (user_id, period_start, quest_code) do nothing""")
 			.params(userId, periodStart, kind).update();
+	}
+
+	// ---------- 깜짝 퀘스트 (v1.16, D-105) ----------
+	/** 켜진 깜짝 퀘스트 코드 — 순서대로 (등장 후보 목록의 바탕). */
+	List<String> surpriseCodes() {
+		return db.sql("select code from quest.quest_def where kind = 'SURPRISE' and is_active order by sort_order")
+			.query(String.class).list();
+	}
+
+	/** 오늘의 깜짝 퀘스트 한 줄을 만든다 (목표 · 보상은 지금 마스터 값으로 고정). 이미 있으면 그대로. */
+	void createOne(long userId, LocalDate day, String questCode) {
+		db.sql("""
+			insert into quest.user_quest (user_id, period_start, quest_code, target, reward_gold)
+			select ?, ?, d.code, d.target_count, d.reward_gold from quest.quest_def d where d.code = ? and d.is_active
+			on conflict (user_id, period_start, quest_code) do nothing""")
+			.params(userId, day, questCode).update();
+	}
+
+	/** 그날 아직 진행 중인 그 퀘스트의 줄 id — 없으면(오늘 안 나왔거나 이미 완료) 비어 있다. */
+	Optional<Long> openId(long userId, LocalDate day, String questCode) {
+		return db.sql("""
+			select id from quest.user_quest where user_id = ? and period_start = ? and quest_code = ? and status = 'IN_PROGRESS'""")
+			.params(userId, day, questCode).query(Long.class).optional();
+	}
+
+	/** 센 몬스터를 적는다 — 같은 몬스터는 한 번만 (기본 키). */
+	void addTarget(long userQuestId, long userMonsterId) {
+		db.sql("insert into quest.user_quest_target (user_quest_id, user_monster_id) values (?, ?) on conflict do nothing")
+			.params(userQuestId, userMonsterId).update();
+	}
+
+	int targetCount(long userQuestId) {
+		return db.sql("select count(*) from quest.user_quest_target where user_quest_id = ?").param(userQuestId)
+			.query(Integer.class).single();
 	}
 
 	List<QuestRow> quests(long userId, LocalDate periodStart, String kind) {
@@ -102,7 +138,8 @@ class QuestRepository {
 	/**
 	 * 퀘스트 하나를 완료했을 때 그달 수를 센다 — 한 문장이라 두 번 세지 않는다.
 	 * <ul>
-	 * <li>그달 줄이 없으면 만들면서 시작값 = 1(방금 것) + 그달 이미 완료한 다른 퀘스트 수 — 이 기능 전 완료분도 들어간다</li>
+	 * <li>그달 줄이 없으면 만들면서 시작값 = 1(방금 것) + 그달 이미 완료한 다른 퀘스트 수 — 이 기능 전 완료분도 들어간다.
+	 * <b>일일 · 주간만</b> 센다 — 깜짝 퀘스트는 월간 배지에 넣지 않는다 (D-105)</li>
 	 * <li>있으면 +1</li>
 	 * </ul>
 	 * 방금 것을 기록에서 세지 않고 1로 더하는 이유: 완료 시각은 DB 시계, 그달 범위는 업무 날짜라 둘이 어긋나도(테스트의 날짜 흉내 등)
@@ -113,8 +150,9 @@ class QuestRepository {
 	MonthRow countCompletion(long userId, LocalDate monthStart, Instant from, Instant to, long completedQuestId) {
 		return db.sql("""
 			insert into quest.user_month (user_id, month_start, completed_count)
-			select ?, ?, 1 + count(*) from quest.user_quest
-			 where user_id = ? and status = 'DONE' and id <> ? and completed_at >= ? and completed_at < ?
+			select ?, ?, 1 + count(*) from quest.user_quest q join quest.quest_def d on d.code = q.quest_code
+			 where q.user_id = ? and q.status = 'DONE' and q.id <> ? and q.completed_at >= ? and q.completed_at < ?
+			   and d.kind in ('DAILY','WEEKLY')
 			on conflict (user_id, month_start) do update set completed_count = quest.user_month.completed_count + 1
 			returning\s""" + MONTH_COLUMNS) // \s: 텍스트 블록은 줄 끝 공백을 지운다 ("returningid"가 됐었다)
 			.params(userId, monthStart, userId, completedQuestId, Timestamp.from(from), Timestamp.from(to))
@@ -125,8 +163,9 @@ class QuestRepository {
 	MonthRow ensureMonth(long userId, LocalDate monthStart, Instant from, Instant to) {
 		db.sql("""
 			insert into quest.user_month (user_id, month_start, completed_count)
-			select ?, ?, count(*) from quest.user_quest
-			 where user_id = ? and status = 'DONE' and completed_at >= ? and completed_at < ?
+			select ?, ?, count(*) from quest.user_quest q join quest.quest_def d on d.code = q.quest_code
+			 where q.user_id = ? and q.status = 'DONE' and q.completed_at >= ? and q.completed_at < ?
+			   and d.kind in ('DAILY','WEEKLY')
 			on conflict (user_id, month_start) do nothing""")
 			.params(userId, monthStart, userId, Timestamp.from(from), Timestamp.from(to)).update();
 		return db.sql("select " + MONTH_COLUMNS + " from quest.user_month where user_id = ? and month_start = ?")

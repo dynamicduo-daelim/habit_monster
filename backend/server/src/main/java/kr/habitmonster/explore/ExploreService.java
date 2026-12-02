@@ -17,6 +17,7 @@ import kr.habitmonster.shop.ShopService.Consumed;
 import kr.habitmonster.wallet.LedgerReason;
 import kr.habitmonster.wallet.WalletService;
 
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -52,14 +53,16 @@ public class ExploreService {
 	private final ShopService shop;
 	private final WalletService wallet;
 	private final BusinessDates dates;
+	private final ApplicationEventPublisher events;
 
 	ExploreService(HabitService habits, MonsterService monsters, ShopService shop, WalletService wallet,
-			BusinessDates dates) {
+			BusinessDates dates, ApplicationEventPublisher events) {
 		this.habits = habits;
 		this.monsters = monsters;
 		this.shop = shop;
 		this.wallet = wallet;
 		this.dates = dates;
+		this.events = events;
 	}
 
 	@Transactional
@@ -69,6 +72,7 @@ public class ExploreService {
 		Explored e = monsters.explore(userId, today, key, habits.categoryLevels(userId));
 		// 가진 종이면 볼 없이 골드. 원장 ref = 탐색 id라 같은 탐색으로 두 번 받을 수 없다
 		long gold = wallet.credit(userId, e.goldAwarded(), LedgerReason.DUPLICATE, String.valueOf(e.exploreId())).balance();
+		events.publishEvent(new ExploreDone(userId, today)); // 깜짝 퀘스트 (D-105)
 		return new ExploreResult(e.exploreId(), e.result(), e.species(), e.newlySeen(), e.goldAwarded(), gold,
 				e.skippedExploreId(), e.exploreRemaining());
 	}
