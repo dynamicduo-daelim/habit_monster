@@ -79,6 +79,7 @@ class AppColors {
   static const Color disabledText = Color(0xFF8A7A6A);
 
   // 홈(첫 화면) 흰 판 — 밤 테마 위에 판만 흰색 (11-27 홈 개편)
+  static const Color homePanel = Color(0xFFFBFAFF); // 홈 아래 판 (성실도 · 습관) — 아주 옅은 보라빛 흰색 (12-02 사용자)
   static const Color sheetMuted = Color(0xFF6E64A0); // 흰 판 위 보조 글자
   static const Color sheetTrack = Color(0xFFECE7FA); // 흰 판 위 빈 막대 · 아이콘 바탕
   static const Color sheetCheckLine = Color(0xFFC9BDF2); // 흰 판 위 빈 체크칸 테두리

@@ -106,7 +106,7 @@ class _HabitsScreenState extends State<HabitsScreen> {
                   constraints: BoxConstraints(minHeight: math.max(0, box.maxHeight - _sheetTop)),
                   padding: const EdgeInsets.fromLTRB(20, 22, 20, 24),
                   decoration: const BoxDecoration(
-                    color: AppColors.white,
+                    color: AppColors.homePanel,
                     borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
                   ),
                   child: Column(
