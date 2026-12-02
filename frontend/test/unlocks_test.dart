@@ -59,7 +59,7 @@ void main() {
     await tester.pumpWidget(UnlocksScope(unlocks: u, child: withGame(s, const MaterialApp(home: MainShell()))));
     await tester.pump();
     // 탭은 5칸 다 있고, 잠긴 3칸은 자물쇠
-    for (final t in ['오늘', '챗봇', '필드', '도감', '통계']) {
+    for (final t in ['홈', '챗봇', '필드', '도감', '통계']) {
       expect(find.text(t), findsOneWidget);
     }
     expect(find.byIcon(Icons.lock_rounded), findsNWidgets(3));

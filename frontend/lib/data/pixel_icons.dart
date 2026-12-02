@@ -218,6 +218,8 @@ class PixelIcons {
     'M1 13h14v2H1z M2 8h3v4H2z M7 4h3v8H7z M12 1h3v11h-3z',
     'M1 2h6v1h2V2h6v12H9v1H7v-1H1z M3 4v8h4V4z M9 4v8h4V4z',
     'M1 2h3v3H1z M6 2h9v2H6z M1 7h3v3H1z M6 7h9v2H6z M1 12h3v3H1z M6 12h9v2H6z',
+    // 5: 새싹 (필드 탭, 11-27 — 집 아이콘은 홈으로)
+    'M7 7h2v7H7z M2 3h3v1h1v1h1v2H6v1H4V7H3V6H2z M11 1h3v4h-1v1h-1v1h-2V6H9V3h1V2h1z M3 14h10v1H3z',
   ];
 
   /// 배경음악 버튼: 스피커 몸통 + 소리 물결 / 음소거 X.

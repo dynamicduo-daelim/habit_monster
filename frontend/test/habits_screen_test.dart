@@ -42,8 +42,9 @@ void main() {
   testWidgets('맨 위 새 습관 버튼 → 바로 새 습관 화면', (tester) async {
     await pump(tester);
     await tester.tap(find.text('새 습관'));
-    await tester.pumpAndSettle();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 600)); // 새 습관 화면 장면은 계속 움직여서 settle 대신
     expect(find.byType(HabitManageScreen), findsOneWidget);
-    expect(find.text('어떤 습관을 시작할까요?'), findsOneWidget);
+    expect(find.text('어떤 습관 해 볼까?'), findsOneWidget);
   });
 }

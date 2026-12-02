@@ -13,6 +13,7 @@ import '../../data/catalog.dart';
 import '../../data/models.dart';
 import '../../data/pixel_icons.dart';
 import '../../core/widgets/pixel_icon.dart';
+import '../habits/home_scene.dart';
 import '../onboarding/onboarding_controller.dart';
 import '../shell/game_action.dart';
 import 'home_parts.dart';
@@ -46,9 +47,15 @@ class _HabitManageScreenState extends State<HabitManageScreen> {
   /// 새 습관 화면을 보는 중인지 (아니면 목록).
   bool _adding = false;
 
-  /// 고른 추천 번호 (없으면 null) · 직접 적는 중인지.
+  /// 펼친 추천 번호 (없으면 null) · 직접 적는 중인지.
   int? _preset;
   bool _custom = false;
+
+  /// 방금 등록한 습관 이름 — 루틴몬이 잠깐 기뻐한 뒤 닫는다 (11-27 시안 B).
+  String? _celebrate;
+
+  /// 장면 위 직접 적기 칸 — 추천을 펼쳐도 추천 이름이 여기 들어오지 않게 따로 둔다 (11-27).
+  final TextEditingController _typed = TextEditingController();
 
   @override
   void didChangeDependencies() {
@@ -59,6 +66,7 @@ class _HabitManageScreenState extends State<HabitManageScreen> {
     // 지금 열려 있는 카테고리에서만 고를 수 있다.
     _c.picked.addAll(s.pickedCategories);
     _c.addListener(_onChange);
+    _typed.addListener(_onChange);
     if (widget.startAdding && s.canAddHabit) _startAdd();
   }
 
@@ -88,9 +96,7 @@ class _HabitManageScreenState extends State<HabitManageScreen> {
   }
 
   void _pickCategory(String id) {
-    final typed = _preset == null ? _c.draftName.text : ''; // 직접 적던 이름은 분야를 바꿔도 남긴다
-    _resetDraft();
-    _c.draftName.text = typed;
+    _resetDraft(); // 직접 적기 칸(_typed)은 따로라 분야를 바꿔도 남는다
     _c.pickDraftCategory(id);
   }
 
@@ -99,22 +105,31 @@ class _HabitManageScreenState extends State<HabitManageScreen> {
       _toast('이미 있는 습관이에요 · ${p.$1}');
       return;
     }
+    // 같은 줄을 다시 누르면 접는다. 다른 줄이면 그 줄을 펼친다 (11-27 — 아래 창 대신 그 자리에서)
+    if (_preset == i) {
+      setState(() {
+        _preset = null;
+        _c.draftName.clear();
+      });
+      return;
+    }
+    FocusManager.instance.primaryFocus?.unfocus();
     _preset = i;
     _custom = false;
     _c.pickPreset(p);
-    _openSheet();
   }
 
   /// 맨 위 칸에 직접 적고 [만들기] (또는 자판의 완료) → 확인 창 (11-26 — 직접 적기를 더 쉽게).
   void _pickTyped() {
-    if (_c.draftName.text.trim().isEmpty) return;
-    if (GameScope.read(context).hasHabitNamed(_c.draftName.text)) {
+    if (_typed.text.trim().isEmpty) return;
+    if (GameScope.read(context).hasHabitNamed(_typed.text)) {
       _toast('이미 있는 습관이에요');
       return;
     }
     FocusManager.instance.primaryFocus?.unfocus();
     _preset = null;
     _custom = false;
+    _c.draftName.text = _typed.text.trim();
     _c.pickMeasure(0);
     _openSheet();
   }
@@ -126,7 +141,7 @@ class _HabitManageScreenState extends State<HabitManageScreen> {
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
       barrierColor: AppColors.black.withValues(alpha: 0.5),
-      builder: (ctx) => _DraftSheet(c: _c, custom: _custom, onSubmit: () => Navigator.of(ctx).pop(true)),
+      builder: (ctx) => _DraftSheet(c: _c, custom: _custom, chooseCategory: _preset == null, onSubmit: () => Navigator.of(ctx).pop(true)),
     );
     if (submit == true && mounted) {
       await _submit();
@@ -165,6 +180,15 @@ class _HabitManageScreenState extends State<HabitManageScreen> {
     if (h == null) return;
     s.lastAddedHabitId = h.id;
     final msg = '$name 등록! ${s.checkedInToday ? '내일' : '오늘'}부터 챗봇이 물어봐요';
+    // 루틴몬이 "같이 하자!!" 하며 잠깐 뛰고 나서 닫는다
+    setState(() {
+      _celebrate = name;
+      _preset = null;
+      _typed.clear();
+    });
+    await Future<void>.delayed(const Duration(milliseconds: 1100));
+    if (!mounted) return;
+    setState(() => _celebrate = null);
     if (widget.startAdding) {
       Navigator.of(context).pop(msg);
     } else {
@@ -183,6 +207,12 @@ class _HabitManageScreenState extends State<HabitManageScreen> {
   }
 
   void _openList() => setState(() => _adding = false);
+
+  /// 새 습관 화면 장면의 루틴몬: 대화 상대 (없으면 첫 번째).
+  static String? _partnerAsset(GameState s) {
+    final m = s.monsterByUid(s.chatPartnerUid) ?? s.monsters.firstOrNull;
+    return m == null ? null : Catalog.speciesById(m.speciesId).assetAt(m.level);
+  }
 
   Future<void> _confirmRemove(GameState s, Habit h) async {
     if (!s.canRemoveHabit) {
@@ -204,6 +234,7 @@ class _HabitManageScreenState extends State<HabitManageScreen> {
   @override
   void dispose() {
     _toastTimer?.cancel();
+    _typed.dispose();
     _c.removeListener(_onChange);
     _c.dispose();
     super.dispose();
@@ -233,10 +264,13 @@ class _HabitManageScreenState extends State<HabitManageScreen> {
                       ? _AddForm(
                           c: _c,
                           preset: _preset,
-                          custom: _custom,
+                          celebrate: _celebrate,
+                          typed: _typed,
+                          monsterAsset: _partnerAsset(s),
                           onCategory: _pickCategory,
                           onPreset: _pickPreset,
                           onCustom: _pickTyped,
+                          onStart: _submit,
                         )
                       : _list(s),
                 ),
@@ -487,150 +521,320 @@ class _EmptySlot extends StatelessWidget {
 /// 새 습관: 한 화면에 한 가지씩 묻는다 (무엇을 → 얼마나 → 언제까지).
 /// 새 습관 화면: 분야 칩 + 추천 목록 + 직접 적기만. 누르면 [_DraftSheet] 확인 창에서 목표 · 기간을 보고 바로 등록
 /// (기획 2026-11-26-습관-빠른-추가, 같은 날 "화면이 복잡함" 피드백으로 카드를 확인 창으로 옮김).
+/// 새 습관 화면 (11-27 개편, 시안 B): 위에 필드 장면 — 루틴몬이 만화 말풍선으로 묻고, 그 아래 직접 적기 칸.
+/// 장면 아래를 흰 판이 덮고, 분야 탭(밑줄) → 추천 목록(상자 없이 줄로 나눔).
+/// 추천을 누르면 그 줄 아래로 하루 목표 · 기간이 펼쳐지고 [이걸로 시작하기]로 바로 등록한다.
 class _AddForm extends StatelessWidget {
   const _AddForm({
     required this.c,
     required this.preset,
-    required this.custom,
+    required this.celebrate,
+    required this.typed,
+    required this.monsterAsset,
     required this.onCategory,
     required this.onPreset,
     required this.onCustom,
+    required this.onStart,
   });
   final OnboardingController c;
+
+  /// 펼친 추천 번호 (없으면 null).
   final int? preset;
-  final bool custom;
+
+  /// 방금 등록한 습관 이름 — 루틴몬이 기뻐하는 중 (닫히기 직전).
+  final String? celebrate;
+
+  /// 직접 적기 칸.
+  final TextEditingController typed;
+  final String? monsterAsset;
   final void Function(String id) onCategory;
   final void Function(int i, (String, int, double) p) onPreset;
   final VoidCallback onCustom;
+  final VoidCallback onStart;
 
-  static Widget _label(String text) => Padding(
-        padding: const EdgeInsets.only(bottom: 8),
-        child: Text(text, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: AppColors.purpleSoft)),
-      );
+  static const double _sceneH = 250;
+  static const double _panelTop = 226;
 
+  (String, String?) _say() {
+    if (celebrate != null) return ('좋아! $celebrate 같이 하자!!', null);
+    if (preset != null) {
+      final name = c.draftName.text.trim();
+      return c.draftNeedsTarget ? ('$name! 하루에 얼마나 할래?', null) : ('$name! 매일 했는지 물어볼게', null);
+    }
+    return ('어떤 습관 해 볼까?', '골라 주면 내가 매일 물어볼게');
+  }
 
   @override
   Widget build(BuildContext context) {
+    final s = GameScope.of(context);
     final cat = c.draftCat;
     final presets = cat == null ? const <(String, int, double)>[] : (Catalog.habitPresets[cat.id] ?? const []);
-    final typed = c.draftName.text.trim().isNotEmpty && preset == null;
-    return ListView(
-      padding: const EdgeInsets.fromLTRB(16, 16, 16, 20),
+    final canMake = typed.text.trim().isNotEmpty;
+    final (line, sub) = _say();
+    return Stack(
       children: [
-        // 1. 직접 적기: 맨 위에 바로 입력 (11-26 — 추천을 고르지 않아도 한 번에)
-        Container(
-          padding: const EdgeInsets.fromLTRB(12, 12, 12, 12),
-          decoration: BoxDecoration(
-            color: AppColors.nightPanel,
-            borderRadius: BorderRadius.circular(10),
-            border: Border.all(color: typed ? AppColors.gold : AppColors.purple, width: 3),
+        Positioned(
+          left: 0,
+          right: 0,
+          top: 0,
+          child: HomeScene(
+            height: _sceneH,
+            monsterAsset: monsterAsset,
+            line: line,
+            lineSub: sub,
+            monsterX: 0.72,
+            monsterHeight: 80,
+            ground: 96,
+            excited: celebrate != null,
+            animate: TickerMode.valuesOf(context).enabled,
           ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
+        ),
+        // 직접 적기: 장면 아래쪽에 흰 알약 입력칸 + 금색 [만들기]
+        Positioned(
+          left: 16,
+          right: 16,
+          top: _sceneH - 44 - 48,
+          child: Row(
             children: [
-              const Text('어떤 습관을 시작할까요?',
-                  style: TextStyle(fontFamily: AppTheme.pixelFont, fontSize: 16, fontWeight: FontWeight.w700, color: AppColors.text)),
-              const SizedBox(height: 10),
-              Row(
-                children: [
-                  if (cat != null) ...[CategoryIcon(cat.id, size: 26), const SizedBox(width: 8)],
-                  Expanded(
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 10),
-                      decoration: BoxDecoration(
-                        color: AppColors.nightDeep,
-                        borderRadius: BorderRadius.circular(8),
-                        border: Border.all(color: AppColors.nightLine2, width: 2),
+              Expanded(
+                child: Container(
+                  height: 48,
+                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                  decoration: BoxDecoration(
+                    color: AppColors.white,
+                    borderRadius: BorderRadius.circular(24),
+                    border: Border.all(color: AppColors.purpleDeep, width: 3),
+                  ),
+                  child: Semantics(
+                    label: '습관 이름 직접 적기',
+                    child: TextField(
+                      controller: typed,
+                      cursorColor: AppColors.purple,
+                      style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: AppColors.purpleDeep),
+                      decoration: const InputDecoration(
+                        border: InputBorder.none,
+                        isDense: true,
+                        contentPadding: EdgeInsets.symmetric(vertical: 12),
+                        hintText: '직접 적기 — 예: 저녁 산책',
+                        hintStyle: TextStyle(fontSize: 14, fontWeight: FontWeight.w400, color: AppColors.habitMuted),
                       ),
-                      child: Semantics(
-                        label: '습관 이름 직접 적기',
-                        child: TextField(
-                          controller: c.draftName,
-                          cursorColor: AppColors.gold,
-                          style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: AppColors.text),
-                          decoration: const InputDecoration(
-                            border: InputBorder.none,
-                            isDense: true,
-                            contentPadding: EdgeInsets.symmetric(vertical: 12),
-                            hintText: '예: 저녁 산책, 영어 단어 외우기',
-                            hintStyle: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w400, color: AppColors.textMuted),
-                          ),
-                          textInputAction: TextInputAction.done,
-                          onSubmitted: (_) => onCustom(),
-                        ),
-                      ),
+                      textInputAction: TextInputAction.done,
+                      onSubmitted: (_) => onCustom(),
                     ),
                   ),
-                  const SizedBox(width: 8),
-                  Semantics(
-                    button: true,
-                    enabled: typed,
-                    label: '만들기',
-                    excludeSemantics: true,
-                    child: GestureDetector(
-                      behavior: HitTestBehavior.opaque,
-                      onTap: typed ? onCustom : null,
-                      child: Container(
-                        height: 46,
-                        alignment: Alignment.center,
-                        padding: const EdgeInsets.symmetric(horizontal: 14),
-                        decoration: BoxDecoration(
-                          color: typed ? AppColors.gold : AppColors.nightLine2,
-                          borderRadius: BorderRadius.circular(10),
-                        ),
-                        child: Text('만들기',
-                            style: TextStyle(
-                                fontSize: 14, fontWeight: FontWeight.w700, color: typed ? AppColors.night : AppColors.textMuted)),
-                      ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Semantics(
+                button: true,
+                enabled: canMake,
+                label: '만들기',
+                excludeSemantics: true,
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: canMake ? onCustom : null,
+                  child: Container(
+                    height: 48,
+                    alignment: Alignment.center,
+                    padding: const EdgeInsets.symmetric(horizontal: 16),
+                    decoration: BoxDecoration(
+                      color: canMake ? AppColors.gold : AppColors.habitPanel,
+                      borderRadius: BorderRadius.circular(24),
+                      border: Border.all(color: AppColors.purpleDeep, width: 3),
                     ),
+                    child: Text('만들기',
+                        style: TextStyle(
+                            fontSize: 15, fontWeight: FontWeight.w700, color: canMake ? AppColors.night : AppColors.habitMuted)),
                   ),
-                ],
+                ),
               ),
             ],
           ),
         ),
-        const SizedBox(height: 18),
-        // 2. 분야: 얇은 탭 한 줄 (11-26 — 박스가 많아 한눈에 안 들어온다는 피드백)
-        _label('분야'),
-        SizedBox(
-          height: 38,
-          child: ListView(
-            scrollDirection: Axis.horizontal,
+        // 흰 판: 분야 탭 → 추천 목록
+        Positioned(
+          left: 0,
+          right: 0,
+          top: _panelTop,
+          bottom: 0,
+          child: Container(
+            padding: const EdgeInsets.fromLTRB(20, 14, 20, 0),
+            decoration: const BoxDecoration(
+              color: AppColors.habitPanel,
+              borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Container(
+                  decoration: const BoxDecoration(border: Border(bottom: BorderSide(color: AppColors.habitLine, width: 2))),
+                  child: SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: Row(
+                      children: [
+                        for (final id in c.picked) ...[
+                          _CategoryTab(id: id, selected: c.draftCategory == id, onTap: () => onCategory(id)),
+                          const SizedBox(width: 20),
+                        ],
+                      ],
+                    ),
+                  ),
+                ),
+                const Padding(
+                  padding: EdgeInsets.only(top: 12, bottom: 2),
+                  child: Text('눌러서 하루 목표 · 기간을 정해요', style: TextStyle(fontSize: 12.5, color: AppColors.habitMuted)),
+                ),
+                Expanded(
+                  child: ListView(
+                    padding: const EdgeInsets.only(bottom: 20),
+                    children: [
+                      if (cat != null)
+                        for (var i = 0; i < presets.length; i++)
+                          Container(
+                            decoration: const BoxDecoration(border: Border(bottom: BorderSide(color: AppColors.habitLine))),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                _PresetRow(
+                                  categoryId: cat.id,
+                                  name: presets[i].$1,
+                                  meta: preset == i
+                                      ? (c.draftNeedsTarget ? '하루 ${formatNum(c.draftTarget)}${c.draftMeasureInfo!.unit}' : '매일 했다 / 못 했다')
+                                      : cat.measures[presets[i].$2].isOX
+                                          ? '매일 했다 / 못 했다'
+                                          : '하루 ${formatNum(presets[i].$3)}${cat.measures[presets[i].$2].unit}',
+                                  exists: s.hasHabitNamed(presets[i].$1),
+                                  open: preset == i,
+                                  onTap: () => onPreset(i, presets[i]),
+                                ),
+                                if (preset == i) _PresetDetail(c: c, onStart: onStart),
+                              ],
+                            ),
+                          ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// 펼친 추천: 하루 목표(− 큰 숫자 +) · 기간 알약 · 재는 방법 · [이걸로 시작하기].
+class _PresetDetail extends StatelessWidget {
+  const _PresetDetail({required this.c, required this.onStart});
+  final OnboardingController c;
+  final VoidCallback onStart;
+
+  static Widget _label(String t) =>
+      SizedBox(width: 36, child: Text(t, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: AppColors.habitMuted)));
+
+  @override
+  Widget build(BuildContext context) {
+    final m = c.draftMeasureInfo!;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(52, 2, 0, 16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (c.draftNeedsTarget) ...[
+            Row(
+              children: [
+                _label('하루'),
+                _StepButton(label: '−', semanticLabel: '목표 줄이기', onTap: c.decTarget),
+                Expanded(
+                  child: Text.rich(
+                    TextSpan(children: [
+                      TextSpan(text: formatNum(c.draftTarget)),
+                      TextSpan(
+                          text: ' ${m.unit}',
+                          style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w400, color: AppColors.habitMuted)),
+                    ]),
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(fontFamily: AppTheme.pixelFont, fontSize: 30, fontWeight: FontWeight.w700, color: AppColors.purple),
+                  ),
+                ),
+                _StepButton(label: '+', semanticLabel: '목표 늘리기', onTap: c.incTarget, filled: true),
+              ],
+            ),
+            const SizedBox(height: 12),
+          ],
+          Row(
             children: [
-              for (final id in c.picked) ...[
-                _CategoryTab(id: id, selected: c.draftCategory == id, onTap: () => onCategory(id)),
-                const SizedBox(width: 6),
+              _label('기간'),
+              for (var i = 0; i < Catalog.periods.length; i++) ...[
+                if (i > 0) const SizedBox(width: 6),
+                Expanded(
+                  child: _Choice(
+                    selected: c.draftPeriod == i,
+                    semanticLabel: '${Catalog.periods[i].$1} 도전',
+                    onTap: () => c.pickPeriod(i),
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 6),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                        Text(Catalog.periods[i].$1,
+                            style: TextStyle(
+                                fontSize: 13.5,
+                                fontWeight: FontWeight.w700,
+                                color: c.draftPeriod == i ? AppColors.white : AppColors.purpleDeep)),
+                        Text(' ${Catalog.periodMult(i)}',
+                            style: TextStyle(fontSize: 10.5, color: c.draftPeriod == i ? AppColors.goldLight : AppColors.habitMuted)),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
               ],
             ],
           ),
-        ),
-        const SizedBox(height: 18),
-        // 3. 추천: 줄로 나뉜 목록 하나 (누르면 바로 등록 창, 이미 있는 습관은 "등록됨")
-        _label('추천 — 누르면 바로 등록 창'),
-        if (cat != null)
-          Container(
-            decoration: BoxDecoration(
-              color: AppColors.nightPanel,
-              borderRadius: BorderRadius.circular(10),
-              border: Border.all(color: AppColors.nightLine, width: 2),
-            ),
-            child: Column(
-              children: [
-                for (var i = 0; i < presets.length; i++) ...[
-                  if (i > 0) const Divider(height: 1, thickness: 1, color: AppColors.nightLine),
-                  _PresetRow(
-                    name: presets[i].$1,
-                    meta: cat.measures[presets[i].$2].isOX
-                        ? '했다 / 못 했다'
-                        : '하루 ${formatNum(presets[i].$3)}${cat.measures[presets[i].$2].unit}',
-                    exists: GameScope.of(context).hasHabitNamed(presets[i].$1),
-                    onTap: () => onPreset(i, presets[i]),
-                  ),
-                ],
-              ],
-            ),
+          const SizedBox(height: 8),
+          Text('재는 방법: ${m.isOX ? '${m.label} (했다/못 했다)' : '${m.label} (${m.unit})'} · 끝까지 지키면 보너스 ${Catalog.periodMult(c.draftPeriod)}',
+              style: const TextStyle(fontSize: 11.5, color: AppColors.habitMuted)),
+          const SizedBox(height: 12),
+          _StartButton(label: '이걸로 시작하기', onTap: c.canAddHabit ? onStart : null),
+        ],
+      ),
+    );
+  }
+}
+
+/// 금색 알약 버튼 (높이 50, 아래 그림자).
+class _StartButton extends StatelessWidget {
+  const _StartButton({required this.label, this.onTap});
+  final String label;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final on = onTap != null;
+    return Semantics(
+      button: true,
+      enabled: on,
+      label: label,
+      excludeSemantics: true,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: onTap,
+        child: Container(
+          height: 50,
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            color: on ? AppColors.gold : AppColors.habitSoft,
+            borderRadius: BorderRadius.circular(25),
+            boxShadow: on ? const [BoxShadow(color: AppColors.goldShadow, offset: Offset(0, 3))] : null,
           ),
-      ],
+          child: Text(label,
+              style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: on ? AppColors.night : AppColors.habitMuted)),
+        ),
+      ),
     );
   }
 }
@@ -638,9 +842,12 @@ class _AddForm extends StatelessWidget {
 /// 추천 · 직접 적기를 누르면 아래에서 올라오는 작은 확인 창: 이름 → 하루 목표 → 기간 → [등록하기].
 /// 재는 방법은 기본값이 맞는 경우가 많아 "자세히" 안에 숨긴다 (11-26 피드백 "화면이 복잡함").
 class _DraftSheet extends StatefulWidget {
-  const _DraftSheet({required this.c, required this.custom, required this.onSubmit});
+  const _DraftSheet({required this.c, required this.custom, required this.onSubmit, this.chooseCategory = false});
   final OnboardingController c;
   final bool custom;
+
+  /// 직접 적은 습관: 분야를 창에서 보고 바꾼다 (11-27).
+  final bool chooseCategory;
   final VoidCallback onSubmit;
 
   @override
@@ -650,7 +857,7 @@ class _DraftSheet extends StatefulWidget {
 class _DraftSheetState extends State<_DraftSheet> {
   bool _more = false;
 
-  static Widget _small(String text) => Text(text, style: const TextStyle(fontSize: 11.5, color: AppColors.textMuted));
+  static Widget _small(String text) => Text(text, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: AppColors.habitMuted));
 
   @override
   Widget build(BuildContext context) {
@@ -664,11 +871,10 @@ class _DraftSheetState extends State<_DraftSheet> {
         return Padding(
           padding: EdgeInsets.only(bottom: MediaQuery.of(context).viewInsets.bottom),
           child: Container(
-            padding: const EdgeInsets.fromLTRB(16, 10, 16, 16),
+            padding: const EdgeInsets.fromLTRB(20, 10, 20, 16),
             decoration: const BoxDecoration(
-              color: AppColors.nightDeep,
-              borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
-              border: Border(top: BorderSide(color: AppColors.purple, width: 3)),
+              color: AppColors.habitPanel,
+              borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
             ),
             child: SafeArea(
               top: false,
@@ -677,7 +883,7 @@ class _DraftSheetState extends State<_DraftSheet> {
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    Center(child: Container(width: 46, height: 5, color: AppColors.sheetHandle)),
+                    Center(child: Container(width: 46, height: 5, decoration: BoxDecoration(color: AppColors.habitLine, borderRadius: BorderRadius.circular(3)))),
                     const SizedBox(height: 14),
                     // 이름
                     Row(
@@ -689,23 +895,23 @@ class _DraftSheetState extends State<_DraftSheet> {
                               ? Container(
                                   padding: const EdgeInsets.symmetric(horizontal: 10),
                                   decoration: BoxDecoration(
-                                    color: AppColors.nightPanel,
-                                    borderRadius: BorderRadius.circular(8),
-                                    border: Border.all(color: AppColors.gold, width: 2),
+                                    color: AppColors.white,
+                                    borderRadius: BorderRadius.circular(24),
+                                    border: Border.all(color: AppColors.purpleDeep, width: 3),
                                   ),
                                   child: Semantics(
                                     label: '습관 이름',
                                     child: TextField(
                                       controller: c.draftName,
                                       autofocus: true,
-                                      cursorColor: AppColors.gold,
-                                      style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: AppColors.text),
+                                      cursorColor: AppColors.purple,
+                                      style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: AppColors.purpleDeep),
                                       decoration: const InputDecoration(
                                         border: InputBorder.none,
                                         isDense: true,
                                         contentPadding: EdgeInsets.symmetric(vertical: 12),
                                         hintText: '습관 이름 (예: 저녁 산책)',
-                                        hintStyle: TextStyle(fontSize: 14, fontWeight: FontWeight.w400, color: AppColors.textMuted),
+                                        hintStyle: TextStyle(fontSize: 14, fontWeight: FontWeight.w400, color: AppColors.habitMuted),
                                       ),
                                       textInputAction: TextInputAction.done,
                                     ),
@@ -713,11 +919,45 @@ class _DraftSheetState extends State<_DraftSheet> {
                                 )
                               : Text(name,
                                   style: const TextStyle(
-                                      fontFamily: AppTheme.pixelFont, fontSize: 19, fontWeight: FontWeight.w700, color: AppColors.text)),
+                                      fontFamily: AppTheme.pixelFont, fontSize: 19, fontWeight: FontWeight.w700, color: AppColors.purpleDeep)),
                         ),
                       ],
                     ),
                     const SizedBox(height: 18),
+                    // 분야: 직접 적은 습관은 어느 분야인지 여기서 보고 바꾼다 (11-27 — 처음엔 판에서 고른 분야)
+                    if (widget.chooseCategory) ...[
+                      Row(
+                        children: [
+                          SizedBox(width: 64, child: _small('분야')),
+                          for (var i = 0; i < c.picked.length; i++) ...[
+                            if (i > 0) const SizedBox(width: 6),
+                            Expanded(
+                              child: _Choice(
+                                selected: c.draftCategory == c.picked[i],
+                                semanticLabel: '분야 ${Catalog.category(c.picked[i]).name}',
+                                onTap: () => c.pickDraftCategory(c.picked[i]),
+                                child: FittedBox(
+                                  fit: BoxFit.scaleDown,
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      CategoryIcon(c.picked[i], size: 14, outline: 0),
+                                      const SizedBox(width: 4),
+                                      Text(Catalog.category(c.picked[i]).short,
+                                          style: TextStyle(
+                                              fontSize: 13.5,
+                                              fontWeight: FontWeight.w700,
+                                              color: c.draftCategory == c.picked[i] ? AppColors.white : AppColors.purpleDeep)),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
+                      const SizedBox(height: 14),
+                    ],
                     // 하루 목표
                     if (c.draftNeedsTarget)
                       Row(
@@ -734,19 +974,19 @@ class _DraftSheetState extends State<_DraftSheet> {
                                         fontFamily: AppTheme.bodyFont,
                                         fontSize: 14,
                                         fontWeight: FontWeight.w400,
-                                        color: AppColors.textMuted)),
+                                        color: AppColors.habitMuted)),
                               ]),
                               textAlign: TextAlign.center,
                               style: const TextStyle(
-                                  fontFamily: AppTheme.pixelFont, fontSize: 28, fontWeight: FontWeight.w700, color: AppColors.gold),
+                                  fontFamily: AppTheme.pixelFont, fontSize: 28, fontWeight: FontWeight.w700, color: AppColors.purple),
                             ),
                           ),
-                          _StepButton(label: '+', semanticLabel: '목표 늘리기', onTap: c.incTarget),
+                          _StepButton(label: '+', semanticLabel: '목표 늘리기', onTap: c.incTarget, filled: true),
                         ],
                       )
                     else
                       const Text('매일 챗봇이 "오늘 했어?"라고 물어봐요.',
-                          style: TextStyle(fontSize: 13, height: 1.6, color: AppColors.text)),
+                          style: TextStyle(fontSize: 13, height: 1.6, color: AppColors.purpleDeep)),
                     const SizedBox(height: 16),
                     // 기간
                     Row(
@@ -757,7 +997,6 @@ class _DraftSheetState extends State<_DraftSheet> {
                           Expanded(
                             child: _Choice(
                               selected: c.draftPeriod == i,
-                              expand: true,
                               semanticLabel: '${Catalog.periods[i].$1} 도전',
                               onTap: () => c.pickPeriod(i),
                               child: Center(
@@ -766,7 +1005,7 @@ class _DraftSheetState extends State<_DraftSheet> {
                                         fontFamily: AppTheme.pixelFont,
                                         fontSize: 15,
                                         fontWeight: FontWeight.w700,
-                                        color: c.draftPeriod == i ? AppColors.night : AppColors.text)),
+                                        color: c.draftPeriod == i ? AppColors.white : AppColors.purpleDeep)),
                               ),
                             ),
                           ),
@@ -777,7 +1016,7 @@ class _DraftSheetState extends State<_DraftSheet> {
                     Padding(
                       padding: const EdgeInsets.only(left: 64),
                       child: Text('끝까지 지키면 보너스 ${Catalog.periodMult(c.draftPeriod)}',
-                          style: const TextStyle(fontSize: 11, color: AppColors.textMuted)),
+                          style: const TextStyle(fontSize: 11, color: AppColors.habitMuted)),
                     ),
                     const SizedBox(height: 10),
                     // 자세히: 재는 방법
@@ -791,13 +1030,13 @@ class _DraftSheetState extends State<_DraftSheet> {
                           child: Row(
                             children: [
                               Text(_more ? '자세히 ▲' : '자세히 ▼',
-                                  style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: AppColors.purpleSoft)),
+                                  style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: AppColors.purple)),
                               const SizedBox(width: 8),
                               Expanded(
                                 child: Text('재는 방법: ${m.isOX ? '${m.label} (했다/못 했다)' : '${m.label} (${m.unit})'}',
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
-                                    style: const TextStyle(fontSize: 11.5, color: AppColors.textMuted)),
+                                    style: const TextStyle(fontSize: 11.5, color: AppColors.habitMuted)),
                               ),
                             ],
                           ),
@@ -822,12 +1061,9 @@ class _DraftSheetState extends State<_DraftSheet> {
                       const SizedBox(height: 10),
                     ],
                     const SizedBox(height: 6),
-                    PixelButton(
+                    _StartButton(
                       label: c.canAddHabit ? '$name 등록하기' : '습관 이름을 적어 주세요',
-                      onPressed: c.canAddHabit ? widget.onSubmit : null,
-                      disabledColor: AppColors.nightLine2,
-                      disabledShadowColor: AppColors.ink,
-                      disabledTextColor: AppColors.textMuted,
+                      onTap: c.canAddHabit ? widget.onSubmit : null,
                     ),
                   ],
                 ),
@@ -857,33 +1093,31 @@ class _MeasureChip extends StatelessWidget {
         onTap: onTap,
         child: Container(
           constraints: const BoxConstraints(minHeight: 40),
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
           decoration: BoxDecoration(
-            color: selected ? AppColors.purpleDeep : AppColors.nightDeep,
-            border: Border.all(color: selected ? AppColors.purpleSoft : AppColors.nightLine2, width: 2),
+            color: selected ? AppColors.purpleDeep : AppColors.habitSoft,
+            borderRadius: BorderRadius.circular(20),
           ),
           child: Text(label,
               style: TextStyle(
-                  fontSize: 12, fontWeight: FontWeight.w700, color: selected ? AppColors.text : AppColors.textMuted)),
+                  fontSize: 12, fontWeight: FontWeight.w700, color: selected ? AppColors.white : AppColors.purpleDeep)),
         ),
       ),
     );
   }
 }
 
-/// 고르는 칸: 고르면 금색으로 채워진다.
+/// 고르는 알약 (흰 판 위, 11-27): 고르면 남색으로 채워진다.
 class _Choice extends StatelessWidget {
   const _Choice({
     required this.selected,
     required this.onTap,
     required this.child,
-    this.expand = false,
     this.semanticLabel,
   });
   final bool selected;
   final VoidCallback onTap;
   final Widget child;
-  final bool expand;
   final String? semanticLabel;
 
   @override
@@ -895,13 +1129,14 @@ class _Choice extends StatelessWidget {
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         onTap: onTap,
-        child: Container(
-          width: expand ? double.infinity : null,
-          constraints: const BoxConstraints(minHeight: 48),
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 200),
+          width: double.infinity,
+          height: 44,
+          alignment: Alignment.center,
           decoration: BoxDecoration(
-            color: selected ? AppColors.gold : AppColors.nightPanel,
-            border: Border.all(color: selected ? AppColors.goldLight : AppColors.nightLine2, width: 3),
+            color: selected ? AppColors.purpleDeep : AppColors.habitSoft,
+            borderRadius: BorderRadius.circular(22),
           ),
           child: child,
         ),
@@ -910,12 +1145,13 @@ class _Choice extends StatelessWidget {
   }
 }
 
-/// 하루 목표 − / + 버튼.
+/// 하루 목표 − / + 동그라미 버튼 (11-27). [filled]면 보라로 채운다 (+).
 class _StepButton extends StatelessWidget {
-  const _StepButton({required this.label, required this.semanticLabel, required this.onTap});
+  const _StepButton({required this.label, required this.semanticLabel, required this.onTap, this.filled = false});
   final String label;
   final String semanticLabel;
   final VoidCallback onTap;
+  final bool filled;
 
   @override
   Widget build(BuildContext context) {
@@ -932,10 +1168,12 @@ class _StepButton extends StatelessWidget {
           height: 44,
           alignment: Alignment.center,
           decoration: BoxDecoration(
-            color: AppColors.nightRaised,
-            border: Border.all(color: AppColors.purple, width: 3),
+            color: filled ? AppColors.purple : AppColors.white,
+            shape: BoxShape.circle,
+            border: Border.all(color: AppColors.purpleDeep, width: 2.5),
           ),
-          child: Text(label, style: const TextStyle(fontSize: 22, height: 1, color: AppColors.text)),
+          child: Text(label,
+              style: TextStyle(fontSize: 22, height: 1, fontWeight: FontWeight.w700, color: filled ? AppColors.white : AppColors.purpleDeep)),
         ),
       ),
     );
@@ -1009,7 +1247,7 @@ class _RemoveConfirm extends StatelessWidget {
   }
 }
 
-/// 분야 탭 (알약 모양, 높이 38): 고르면 금색.
+/// 분야 탭 (11-27): 상자 없이 아이콘 + 이름, 고르면 아래 보라 밑줄.
 class _CategoryTab extends StatelessWidget {
   const _CategoryTab({required this.id, required this.selected, required this.onTap});
   final String id;
@@ -1027,19 +1265,19 @@ class _CategoryTab extends StatelessWidget {
         behavior: HitTestBehavior.opaque,
         onTap: onTap,
         child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 12),
+          height: 46,
+          padding: const EdgeInsets.symmetric(horizontal: 2),
           decoration: BoxDecoration(
-            color: selected ? AppColors.gold : AppColors.nightPanel,
-            borderRadius: BorderRadius.circular(999),
-            border: Border.all(color: selected ? AppColors.goldLight : AppColors.nightLine2, width: 2),
+            border: Border(bottom: BorderSide(color: selected ? AppColors.purple : Colors.transparent, width: 4)),
           ),
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              CategoryIcon(id, size: 16, outline: 0),
+              Opacity(opacity: selected ? 1 : 0.55, child: CategoryIcon(id, size: 18, outline: 0)),
               const SizedBox(width: 6),
               Text(Catalog.category(id).short,
-                  style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: selected ? AppColors.night : AppColors.text)),
+                  style: TextStyle(
+                      fontSize: 15, fontWeight: FontWeight.w700, color: selected ? AppColors.purpleDeep : AppColors.habitMuted)),
             ],
           ),
         ),
@@ -1048,47 +1286,73 @@ class _CategoryTab extends StatelessWidget {
   }
 }
 
-/// 추천 한 줄: 이름 · 하루 목표 · 오른쪽 + (이미 있으면 "등록됨"으로 흐리게).
+/// 추천 한 줄 (11-27): 분야 아이콘 · 이름 · 하루 목표 · 오른쪽 알약 (+ / 닫기 / 등록됨). 상자 없이 줄로만 나눈다.
 class _PresetRow extends StatelessWidget {
-  const _PresetRow({required this.name, required this.meta, required this.exists, required this.onTap});
+  const _PresetRow({
+    required this.categoryId,
+    required this.name,
+    required this.meta,
+    required this.exists,
+    required this.open,
+    required this.onTap,
+  });
+  final String categoryId;
   final String name;
   final String meta;
   final bool exists;
+  final bool open;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
+    final (String btn, Color bg, Color ink) = exists
+        ? ('등록됨', AppColors.habitSoft, AppColors.habitMuted)
+        : open
+            ? ('닫기', AppColors.habitSoft, AppColors.purpleDeep)
+            : ('+', AppColors.purpleDeep, AppColors.white);
     return Semantics(
       button: true,
       enabled: !exists,
+      expanded: open,
       label: exists ? '$name, 이미 등록됨' : '$name, $meta',
       excludeSemantics: true,
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         onTap: onTap,
         child: Opacity(
-          opacity: exists ? 0.5 : 1,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
+          opacity: exists ? 0.6 : 1,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 64),
             child: Row(
               children: [
-                Expanded(child: Text(name, style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700, color: AppColors.text))),
-                Text(exists ? '등록됨' : meta, style: const TextStyle(fontSize: 12, color: AppColors.textMuted)),
-                const SizedBox(width: 10),
                 Container(
-                  width: 26,
-                  height: 26,
+                  width: 40,
+                  height: 40,
                   alignment: Alignment.center,
-                  decoration: BoxDecoration(
-                    color: exists ? AppColors.nightLine2 : AppColors.gold,
-                    shape: BoxShape.circle,
+                  decoration: const BoxDecoration(color: AppColors.habitSoft, shape: BoxShape.circle),
+                  child: CategoryIcon(categoryId, size: 22),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(name, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: AppColors.purpleDeep)),
+                      const SizedBox(height: 2),
+                      Text(meta, style: const TextStyle(fontSize: 12.5, color: AppColors.habitMuted)),
+                    ],
                   ),
-                  child: PixelIcon(
-                      layers: [
-                        PixelLayer(exists ? PixelIcons.checkStroke : PixelIcons.plus, exists ? AppColors.textMuted : AppColors.night)
-                      ],
-                      size: 12,
-                      strokeWidth: exists ? 3.5 : null),
+                ),
+                Container(
+                  height: 32,
+                  constraints: const BoxConstraints(minWidth: 32),
+                  padding: const EdgeInsets.symmetric(horizontal: 10),
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(16)),
+                  child: btn == '+'
+                      ? const PixelIcon(layers: [PixelLayer(PixelIcons.plus, AppColors.white)], size: 12)
+                      : Text(btn, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: ink)),
                 ),
               ],
             ),

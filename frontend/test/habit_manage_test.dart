@@ -80,18 +80,21 @@ void main() {
     await tapAndSettle(tester, find.bySemanticsLabel('습관 관리'));
     expect(find.text('새 습관'), findsOneWidget);
     expect(find.text('내 습관 3/5 ›'), findsOneWidget);
-    expect(find.text('어떤 습관을 시작할까요?'), findsOneWidget); // 맨 위 직접 적기 칸 (11-26)
+    expect(find.text('어떤 습관 해 볼까?'), findsOneWidget); // 루틴몬 말풍선 + 직접 적기 칸 (11-27 시안 B)
 
-    // 추천을 누르면 확인 창이 올라오고, 목표 · 기간만 보고 바로 등록 (재는 방법은 "자세히" 안, 11-26)
+    // 추천을 누르면 그 줄 아래로 목표 · 기간이 펼쳐지고 바로 등록 (11-27 — 아래 창 대신 그 자리에서)
     await tapAndSettle(tester, find.text('스쿼트'));
-    expect(find.text('스쿼트 등록하기'), findsOneWidget);
+    expect(find.text('이걸로 시작하기'), findsOneWidget);
+    expect(find.text('스쿼트! 하루에 얼마나 할래?'), findsOneWidget); // 말풍선이 따라 바뀜
     expect(find.text('운동 횟수 (회)'), findsNothing);
     expect(find.textContaining('재는 방법: 운동 횟수'), findsOneWidget);
     await tapAndSettle(tester, find.bySemanticsLabel('목표 늘리기'));
     await tapAndSettle(tester, find.text('7일'));
-    await tapAndSettle(tester, find.text('스쿼트 등록하기'));
+    await tapAndSettle(tester, find.text('이걸로 시작하기'));
 
     expect(s.habits.length, 4);
+    expect(find.text('좋아! 스쿼트 같이 하자!!'), findsOneWidget); // 루틴몬이 잠깐 기뻐한 뒤 닫힘
+    await tester.pump(const Duration(milliseconds: 1200));
     final h = s.habits.last;
     expect((h.name, h.categoryId, h.measureIndex, h.target, h.periodIndex), ('스쿼트', 'ex', 1, 31.0, 0));
     // 닫히고 습관 탭으로: 토스트 + NEW
@@ -110,8 +113,12 @@ void main() {
     await tester.enterText(find.byType(TextField), '저녁 산책');
     await tester.pump();
     await tapAndSettle(tester, find.text('만들기'));
+    // 직접 적은 습관은 창에서 분야를 보고 바꾼다 (처음엔 판에서 고른 운동, 11-27)
+    expect(find.bySemanticsLabel(RegExp('^분야 운동')), findsOneWidget);
+    await tapAndSettle(tester, find.bySemanticsLabel(RegExp('^분야 공부/학습')));
     await tapAndSettle(tester, find.text('저녁 산책 등록하기'));
     expect(s.habits.last.name, '저녁 산책');
+    expect(s.habits.last.categoryId, 'st');
     expect(s.habits.last.periodIndex, 1); // 기본 30일
     await tester.pump(const Duration(seconds: 7));
   });

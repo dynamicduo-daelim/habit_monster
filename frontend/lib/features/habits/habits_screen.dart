@@ -2,7 +2,6 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
-import '../../core/constants/app_assets.dart';
 import '../../core/constants/economy.dart';
 import '../../core/state/game_state.dart';
 import '../../core/theme/app_colors.dart';
@@ -17,9 +16,11 @@ import '../../data/pixel_icons.dart';
 import '../home/habit_manage_screen.dart';
 import '../home/habit_sheet.dart' show SincerityHelp;
 import '../shell/main_shell.dart';
+import 'home_scene.dart';
 
-/// 첫 화면 "오늘" 탭 (11-26 개편, D-99): 위에 필드 장면 + 랜덤 루틴몬 1마리의 말풍선 → 체크 수 · 성실도 → 습관 리스트 → 체크받기.
-/// 루틴몬은 이 탭에 들어올 때마다 가진 아이 중 하나를 랜덤으로 고른다. 필드(여러 마리 · 상점 아이콘)는 가운데 "필드" 탭.
+/// 첫 화면 "홈" (11-27 홈 개편, 시안 C2 — 전에는 "오늘" 탭, D-99): 위에 가로 꽉 찬 필드 장면(루틴몬 1마리 · 만화 말풍선 · 애니메이션),
+/// 그 아래를 흰 판이 둥글게 덮고 성실도 막대 → 습관 리스트. 체크받기 카드는 없앴다 (말풍선을 누르면 챗봇).
+/// 루틴몬은 홈에 들어올 때마다 가진 아이 중 하나를 랜덤으로 고른다. 필드(여러 마리 · 상점 아이콘)는 가운데 "필드" 탭.
 class HabitsScreen extends StatefulWidget {
   const HabitsScreen({super.key, this.active = true, this.random});
 
@@ -35,7 +36,11 @@ class HabitsScreen extends StatefulWidget {
 
 class _HabitsScreenState extends State<HabitsScreen> {
   late final math.Random _rng = widget.random ?? math.Random();
-  String? _uid; // 오늘 탭에 나온 루틴몬
+  String? _uid; // 홈에 나온 루틴몬
+
+  /// 장면 높이 · 흰 판이 장면을 덮기 시작하는 곳 (시안 C2).
+  static const double _sceneH = 300;
+  static const double _sheetTop = 272;
 
   @override
   void didChangeDependencies() {
@@ -51,6 +56,17 @@ class _HabitsScreenState extends State<HabitsScreen> {
 
   String? _pick(GameState s) => s.monsters.isEmpty ? null : s.monsters[_rng.nextInt(s.monsters.length)].uid;
 
+  /// 말풍선: 체크 전이면 첫 습관을 묻고, 하는 중이면 다음 습관, 다 했으면 칭찬.
+  static String _line(GameState s) {
+    if (s.habits.isEmpty) return '같이 할 습관을 하나 만들어 볼까?';
+    if (s.todayRecords.isEmpty) return '오늘 ${s.activeHabits.first.name} 했어?';
+    // 실제로 해낸 습관만 센다 (기록만 있고 0이면 못 한 것)
+    final missed = [for (final h in s.activeHabits) if ((s.todayRecords[h.id] ?? 0) <= 0) h];
+    if (missed.isEmpty) return '오늘 다 했어! 정말 최고야!!';
+    if (s.checkedInToday) return '수고했어! ${missed.first.name}은 내일 하자';
+    return '잘하고 있어! 다음은 ${missed.first.name} 어때?';
+  }
+
   @override
   Widget build(BuildContext context) {
     final s = GameScope.of(context);
@@ -61,121 +77,74 @@ class _HabitsScreenState extends State<HabitsScreen> {
     }
 
     final mon = s.monsterByUid(_uid) ?? s.monsters.firstOrNull;
-    return ListView(
-      padding: const EdgeInsets.fromLTRB(14, 12, 14, 14),
-      children: [
-        if (mon != null) ...[
-          _MonsterScene(s: s, monster: mon),
-          const SizedBox(height: 12),
-        ],
-        _TodayCard(s: s),
-        const SizedBox(height: 14),
-        Row(
-          children: [
-            const Expanded(
-              child: Text('오늘의 습관',
-                  style: TextStyle(fontFamily: AppTheme.pixelFont, fontSize: 17, fontWeight: FontWeight.w700, color: AppColors.text)),
-            ),
-            _NewHabitButton(onTap: add),
-          ],
-        ),
-        const SizedBox(height: 10),
-        if (s.habits.isEmpty)
-          const Padding(
-            padding: EdgeInsets.symmetric(vertical: 24),
-            child: Text('아직 습관이 없어요', textAlign: TextAlign.center, style: TextStyle(fontSize: 13, color: AppColors.textMuted)),
-          )
-        else
-          for (final h in s.habits) ...[
-            HabitRow(s: s, habit: h, counted: !s.checkedInToday || s.isCounted(h)),
-            const SizedBox(height: 8),
-          ],
-        // 맨 아래: 챗봇 체크받기 (11-26 사용자 — 목록을 다 본 뒤에). 체크를 마치면 버튼을 없앤다 (10-29)
-        if (!s.checkedInToday && s.habits.isNotEmpty && shell != null) ...[
-          const SizedBox(height: 6),
-          _ChatCheckButton(s: s, onTap: () => shell.goTab(MainShell.chatTab)),
-        ],
-      ],
-    );
-  }
-}
-
-/// 오늘 탭 위 장면: 필드 배경 위에 루틴몬 1마리 + 말풍선 (오늘 상황에 맞는 한마디).
-class _MonsterScene extends StatelessWidget {
-  const _MonsterScene({required this.s, required this.monster});
-  final GameState s;
-  final OwnedMonster monster;
-
-  /// 말풍선: 체크 전이면 첫 습관을 묻고, 하는 중이면 다음 습관, 다 했으면 칭찬.
-  String _line() {
-    if (s.habits.isEmpty) return '같이 할 습관을 하나 만들어 볼까?';
-    if (s.todayRecords.isEmpty) return '오늘 ${s.activeHabits.first.name} 했어? 나한테 알려 줘!';
-    // 실제로 해낸 습관만 센다 (기록만 있고 0이면 못 한 것)
-    final missed = [for (final h in s.activeHabits) if ((s.todayRecords[h.id] ?? 0) <= 0) h];
-    if (missed.isEmpty) return '오늘 다 했어! 정말 최고야';
-    if (s.checkedInToday) return '수고했어! ${missed.first.name}은 내일 같이 해 보자';
-    return '잘하고 있어! 다음은 ${missed.first.name} 어때?';
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final sp = Catalog.speciesById(monster.speciesId);
-    return Semantics(
-      label: '${sp.name}: ${_line()}',
-      excludeSemantics: true,
-      child: Container(
-        height: 210,
-        clipBehavior: Clip.antiAlias,
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(14),
-          border: Border.all(color: AppColors.ink, width: 3),
-          boxShadow: const [BoxShadow(color: AppColors.ink, offset: Offset(0, 4))],
-        ),
-        child: Stack(
-          fit: StackFit.expand,
-          children: [
-            const Image(
-              image: AssetImage(AppAssets.homeField),
-              fit: BoxFit.cover,
-              alignment: Alignment(0, -0.2), // 나무 · 풀밭이 같이 보이게
-              filterQuality: FilterQuality.none,
-            ),
-            Positioned(
-              left: 12,
-              right: 12,
-              top: 10,
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
-                decoration: BoxDecoration(
-                  color: AppColors.cream,
-                  borderRadius: BorderRadius.circular(10),
-                  border: Border.all(color: AppColors.ink, width: 3),
-                ),
-                child: Column(
-                  children: [
-                    Text(_line(),
-                        textAlign: TextAlign.center,
-                        style: const TextStyle(fontSize: 13, height: 1.4, fontWeight: FontWeight.w700, color: AppColors.brownText)),
-                    const SizedBox(height: 1),
-                    Text('— ${sp.name}', style: const TextStyle(fontSize: 10.5, color: AppColors.brownMuted)),
-                  ],
+    final asset = mon == null ? null : Catalog.speciesById(mon.speciesId).assetAt(mon.level);
+    final toChat = shell == null ? null : () => shell.goTab(MainShell.chatTab);
+    return LayoutBuilder(builder: (context, box) {
+      return SingleChildScrollView(
+        child: ConstrainedBox(
+          constraints: BoxConstraints(minHeight: box.maxHeight),
+          child: Stack(
+            children: [
+              Positioned(
+                left: 0,
+                right: 0,
+                top: 0,
+                child: HomeScene(
+                  height: _sceneH,
+                  monsterAsset: asset,
+                  line: mon == null ? null : _line(s),
+                  lineSub: toChat == null ? null : (s.checkedInToday ? '눌러서 이야기하기 ▸' : '눌러서 알려 주기 ▸'),
+                  onTapBubble: toChat,
+                  animate: widget.active && TickerMode.valuesOf(context).enabled,
                 ),
               ),
-            ),
-            Positioned(
-              left: 0,
-              right: 0,
-              bottom: 8,
-              child: Center(child: PixelImage(sp.assetAt(monster.level), height: 104)),
-            ),
-          ],
+              // 흰 판: 장면 아래쪽을 둥글게 덮는다
+              Padding(
+                padding: const EdgeInsets.only(top: _sheetTop),
+                child: Container(
+                  constraints: BoxConstraints(minHeight: math.max(0, box.maxHeight - _sheetTop)),
+                  padding: const EdgeInsets.fromLTRB(20, 22, 20, 24),
+                  decoration: const BoxDecoration(
+                    color: AppColors.white,
+                    borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      _ScoreTrack(s: s, monsterAsset: asset),
+                      const SizedBox(height: 18),
+                      Row(
+                        children: [
+                          const Expanded(
+                            child: Text('오늘의 습관',
+                                style: TextStyle(
+                                    fontFamily: AppTheme.pixelFont, fontSize: 18, fontWeight: FontWeight.w700, color: AppColors.purpleDeep)),
+                          ),
+                          _NewHabitButton(onTap: add),
+                        ],
+                      ),
+                      const SizedBox(height: 2),
+                      if (s.habits.isEmpty)
+                        const Padding(
+                          padding: EdgeInsets.symmetric(vertical: 24),
+                          child: Text('아직 습관이 없어요',
+                              textAlign: TextAlign.center, style: TextStyle(fontSize: 13, color: AppColors.sheetMuted)),
+                        )
+                      else
+                        for (final h in s.habits) HabitRow(s: s, habit: h, counted: !s.checkedInToday || s.isCounted(h)),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
         ),
-      ),
-    );
+      );
+    });
   }
 }
 
-/// 오른쪽 위 "+ 새 습관" (금색 작은 버튼).
+/// 오른쪽 위 "+ 새 습관": 흰 판 위 보라 글자 버튼 (높이 44).
 class _NewHabitButton extends StatelessWidget {
   const _NewHabitButton({required this.onTap});
   final VoidCallback onTap;
@@ -189,21 +158,14 @@ class _NewHabitButton extends StatelessWidget {
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         onTap: onTap,
-        child: Container(
+        child: const SizedBox(
           height: 44,
-          padding: const EdgeInsets.symmetric(horizontal: 14),
-          decoration: BoxDecoration(
-            color: AppColors.gold,
-            borderRadius: BorderRadius.circular(10),
-            border: Border.all(color: AppColors.goldLight, width: 2),
-            boxShadow: const [BoxShadow(color: AppColors.goldShadow, offset: Offset(0, 3))],
-          ),
-          child: const Row(
+          child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              PixelIcon(layers: [PixelLayer(PixelIcons.plus, AppColors.night)], size: 14),
+              PixelIcon(layers: [PixelLayer(PixelIcons.plus, AppColors.purple)], size: 12),
               SizedBox(width: 6),
-              Text('새 습관', style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700, color: AppColors.night)),
+              Text('새 습관', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: AppColors.purple)),
             ],
           ),
         ),
@@ -212,115 +174,98 @@ class _NewHabitButton extends StatelessWidget {
   }
 }
 
-/// 체크 수 · 오늘의 성실도.
-class _TodayCard extends StatelessWidget {
-  const _TodayCard({required this.s});
+/// 오늘의 성실도: 굵은 막대 위를 루틴몬이 걸어가고, 끝에는 골드 (시안 C2).
+class _ScoreTrack extends StatelessWidget {
+  const _ScoreTrack({required this.s, this.monsterAsset});
   final GameState s;
+  final String? monsterAsset;
 
   @override
   Widget build(BuildContext context) {
     final score = s.todayScore;
     final pct = (score / GameState.maxDailyScore).clamp(0.0, 1.0);
-    return Container(
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: AppColors.nightPanel,
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: AppColors.nightLine, width: 3),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Row(
-            children: [
-              const Text('오늘의 성실도', style: TextStyle(fontSize: 11, color: AppColors.textMuted)),
-              const SizedBox(width: 2),
-              const SincerityHelp(),
-              const Spacer(),
-              Text('${s.checkedCount} / ${s.activeHabits.length} 체크',
-                  style: const TextStyle(fontFamily: AppTheme.pixelFont, fontSize: 13, color: AppColors.gold)),
-            ],
-          ),
-          const SizedBox(height: 6),
-          Row(
-            children: [
-              Expanded(
-                child: Container(
-                  height: 12,
-                  decoration: BoxDecoration(color: AppColors.nightDeep, border: Border.all(color: AppColors.nightLine2, width: 3)),
-                  alignment: Alignment.centerLeft,
-                  child: FractionallySizedBox(widthFactor: pct, heightFactor: 1, child: const ColoredBox(color: AppColors.gold)),
-                ),
-              ),
-              const SizedBox(width: 10),
-              Text('$score / ${GameState.maxDailyScore} · ${score * Economy.goldPerSincerity}G',
-                  style: const TextStyle(fontSize: 11, color: AppColors.textMuted)),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-/// "챗봇에게 오늘 습관 체크받기": 대화 상대 몬스터 그림 + 말풍선 아이콘.
-class _ChatCheckButton extends StatelessWidget {
-  const _ChatCheckButton({required this.s, required this.onTap});
-  final GameState s;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final p = s.monsterByUid(s.chatPartnerUid) ?? s.monsters.firstOrNull;
-    final sp = p == null ? null : Catalog.speciesById(p.speciesId);
-    return Semantics(
-      button: true,
-      label: '챗봇에게 오늘 습관 체크받기',
-      excludeSemantics: true,
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: onTap,
-        child: Container(
-          padding: const EdgeInsets.fromLTRB(10, 8, 14, 8),
-          decoration: BoxDecoration(
-            color: AppColors.gold,
-            borderRadius: BorderRadius.circular(10),
-            border: Border.all(color: AppColors.goldLight, width: 3),
-            boxShadow: const [BoxShadow(color: AppColors.goldShadow, offset: Offset(0, 4))],
-          ),
-          child: Row(
-            children: [
-              Container(
-                width: 48,
-                height: 48,
-                alignment: Alignment.center,
-                decoration: BoxDecoration(
-                  color: AppColors.butter,
-                  borderRadius: BorderRadius.circular(8),
-                  border: Border.all(color: AppColors.ink, width: 2),
-                ),
-                child: sp == null
-                    ? const PixelIcon(layers: [PixelLayer(PixelIcons.checkStroke, AppColors.ink)], size: 22, strokeWidth: 3)
-                    : PixelImage(sp.assetAt(p!.level), height: 40),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Text('오늘 습관 체크받기',
-                        style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700, color: AppColors.night)),
-                    const SizedBox(height: 2),
-                    Text('${sp?.name ?? '루틴몬'}에게 오늘 한 걸 알려 줘요',
-                        style: const TextStyle(fontSize: 11.5, color: AppColors.brownText)),
-                  ],
-                ),
-              ),
-              PixelIcon(layers: [PixelLayer(PixelIcons.nav[1], AppColors.night)], size: 22),
-            ],
-          ),
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          children: [
+            const Text('오늘의 성실도',
+                style: TextStyle(fontFamily: AppTheme.pixelFont, fontSize: 18, fontWeight: FontWeight.w700, color: AppColors.purpleDeep)),
+            const SizedBox(width: 2),
+            const SincerityHelp(),
+            const Spacer(),
+            Text('${(pct * 100).round()}%',
+                style: const TextStyle(fontFamily: AppTheme.pixelFont, fontSize: 22, fontWeight: FontWeight.w700, color: AppColors.purple)),
+          ],
         ),
-      ),
+        const SizedBox(height: 2),
+        Row(
+          children: [
+            Text('${s.checkedCount} / ${s.activeHabits.length} 체크',
+                style: const TextStyle(fontFamily: AppTheme.pixelFont, fontSize: 13, color: AppColors.purpleDeep)),
+            const Spacer(),
+            Text('$score / ${GameState.maxDailyScore}점 · ', style: const TextStyle(fontSize: 12.5, color: AppColors.sheetMuted)),
+            Text('+${score * Economy.goldPerSincerity}G',
+                style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: AppColors.goldDeep)),
+          ],
+        ),
+        const SizedBox(height: 8),
+        SizedBox(
+          height: 40,
+          child: LayoutBuilder(builder: (context, box) {
+            const coin = 28.0;
+            final track = box.maxWidth - coin / 2;
+            return TweenAnimationBuilder<double>(
+              tween: Tween(end: pct),
+              duration: const Duration(milliseconds: 600),
+              curve: Curves.easeOutBack,
+              builder: (context, v, _) {
+                final p = v.clamp(0.0, 1.0);
+                return Stack(
+                  clipBehavior: Clip.none,
+                  children: [
+                    Positioned(
+                      left: 0,
+                      width: track,
+                      top: 20,
+                      height: 12,
+                      child: Container(decoration: BoxDecoration(color: AppColors.sheetTrack, borderRadius: BorderRadius.circular(6))),
+                    ),
+                    Positioned(
+                      left: 0,
+                      width: track * p,
+                      top: 20,
+                      height: 12,
+                      child: Container(decoration: BoxDecoration(color: AppColors.purple, borderRadius: BorderRadius.circular(6))),
+                    ),
+                    Positioned(
+                      right: 0,
+                      top: 12,
+                      child: Container(
+                        width: coin,
+                        height: coin,
+                        alignment: Alignment.center,
+                        decoration: BoxDecoration(
+                          color: AppColors.goldLight,
+                          shape: BoxShape.circle,
+                          border: Border.all(color: AppColors.purpleDeep, width: 2.5),
+                        ),
+                        child: const PixelIcon(layers: [PixelLayer(PixelIcons.coin, AppColors.goldDeep)], size: 14),
+                      ),
+                    ),
+                    if (monsterAsset != null)
+                      Positioned(
+                        left: (track * p - 18).clamp(-4.0, track - 30),
+                        top: -2,
+                        child: PixelImage(monsterAsset!, height: 36),
+                      ),
+                  ],
+                );
+              },
+            );
+          }),
+        ),
+      ],
     );
   }
 }
@@ -369,16 +314,14 @@ class HabitRow extends StatelessWidget {
       label: '${habit.name}, $goal, $label${note != null && st == _CheckState.done ? ' $note' : ''}',
       excludeSemantics: true,
       child: Container(
-        padding: const EdgeInsets.fromLTRB(10, 10, 12, 10),
-        decoration: BoxDecoration(
-          color: isNew ? AppColors.nightRaised : AppColors.nightPanel,
-          borderRadius: BorderRadius.circular(10),
-          border: Border.all(color: isNew ? AppColors.gold : AppColors.nightLine, width: 3),
-        ),
+        constraints: const BoxConstraints(minHeight: 60),
+        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 8),
+        // 방금 등록한 습관만 옅은 버터색 바탕 (흰 판 위에서는 상자 없이 줄만, 11-27)
+        decoration: isNew ? BoxDecoration(color: AppColors.butter.withValues(alpha: 0.45), borderRadius: BorderRadius.circular(14)) : null,
         child: Row(
           children: [
-            CategoryIcon(habit.categoryId, size: 26),
-            const SizedBox(width: 10),
+            _CheckBox(state: st, tilt: habit.id.hashCode.isEven),
+            const SizedBox(width: 14),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -389,33 +332,44 @@ class HabitRow extends StatelessWidget {
                         child: Text(habit.name,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: AppColors.text)),
+                            style: TextStyle(
+                                fontSize: 16,
+                                fontWeight: FontWeight.w700,
+                                color: st == _CheckState.done ? AppColors.sheetMuted : AppColors.purpleDeep,
+                                decoration: st == _CheckState.done ? TextDecoration.lineThrough : null,
+                                decorationColor: AppColors.sheetMuted)),
                       ),
                       if (isNew) ...[
                         const SizedBox(width: 6),
                         Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
-                          color: AppColors.gold,
+                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+                          decoration: BoxDecoration(color: AppColors.gold, borderRadius: BorderRadius.circular(6)),
                           child: const Text('NEW',
                               style: TextStyle(fontSize: 9, fontWeight: FontWeight.w700, color: AppColors.brownText)),
                         ),
                       ],
                     ],
                   ),
-                  const SizedBox(height: 3),
-                  Text(goal, style: const TextStyle(fontSize: 11, color: AppColors.textMuted)),
+                  const SizedBox(height: 2),
+                  Text(goal, style: const TextStyle(fontSize: 12, color: AppColors.sheetMuted)),
                 ],
               ),
             ),
             if (note != null) ...[
               Text(note,
                   style: TextStyle(
-                      fontSize: 11,
+                      fontSize: 12,
                       fontWeight: FontWeight.w700,
-                      color: st == _CheckState.done ? AppColors.gold : AppColors.purpleSoft)),
-              const SizedBox(width: 8),
+                      color: st == _CheckState.done ? AppColors.goldDeep : AppColors.sheetMuted)),
+              const SizedBox(width: 10),
             ],
-            _CheckBox(state: st),
+            Container(
+              width: 38,
+              height: 38,
+              alignment: Alignment.center,
+              decoration: const BoxDecoration(color: AppColors.sheetTrack, shape: BoxShape.circle),
+              child: CategoryIcon(habit.categoryId, size: 22),
+            ),
           ],
         ),
       ),
@@ -425,29 +379,38 @@ class HabitRow extends StatelessWidget {
 
 enum _CheckState { todo, done, missed, notCounted }
 
-/// 오늘 상태 아이콘 (32px): 빈 칸 · 초록 체크 · 주황 X · 회색 체크.
+/// 오늘 상태 체크칸 (34px, 흰 판 위 — 11-27): 빈 칸 · 보라 체크(살짝 기울어짐) · 주황 X · 회색 체크.
 class _CheckBox extends StatelessWidget {
-  const _CheckBox({required this.state});
+  const _CheckBox({required this.state, this.tilt = false});
   final _CheckState state;
+
+  /// 다 한 칸을 기울이는 방향 (줄마다 번갈아 — 손으로 찍은 느낌).
+  final bool tilt;
 
   @override
   Widget build(BuildContext context) {
     final (Color bg, Color line, String? path, Color ink) = switch (state) {
-      _CheckState.todo => (AppColors.nightDeep, AppColors.nightLine2, null, AppColors.ink),
-      _CheckState.done => (AppColors.green, AppColors.ink, PixelIcons.checkStroke, AppColors.ink),
-      _CheckState.missed => (AppColors.orange, AppColors.ink, 'M4 4l8 8 M12 4l-8 8', AppColors.ink),
-      _CheckState.notCounted => (AppColors.nightLine2, AppColors.ink, PixelIcons.checkStroke, AppColors.textMuted),
+      _CheckState.todo => (AppColors.white, AppColors.sheetCheckLine, null, AppColors.ink),
+      _CheckState.done => (AppColors.purple, AppColors.purpleDeep, PixelIcons.checkStroke, AppColors.white),
+      _CheckState.missed => (AppColors.orange, AppColors.purpleDeep, 'M4 4l8 8 M12 4l-8 8', AppColors.white),
+      _CheckState.notCounted => (AppColors.sheetTrack, AppColors.sheetCheckLine, PixelIcons.checkStroke, AppColors.sheetMuted),
     };
-    return Container(
-      width: 32,
-      height: 32,
-      alignment: Alignment.center,
-      decoration: BoxDecoration(
-        color: bg,
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: line, width: 3),
+    return AnimatedRotation(
+      turns: state == _CheckState.done ? (tilt ? 0.017 : -0.017) : 0,
+      duration: const Duration(milliseconds: 300),
+      curve: Curves.easeOutBack,
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 250),
+        width: 34,
+        height: 34,
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          color: bg,
+          borderRadius: BorderRadius.circular(11),
+          border: Border.all(color: line, width: 3),
+        ),
+        child: path == null ? null : PixelIcon(layers: [PixelLayer(path, ink)], size: 16, strokeWidth: 3.5),
       ),
-      child: path == null ? null : PixelIcon(layers: [PixelLayer(path, ink)], size: 16, strokeWidth: 3.5),
     );
   }
 }
