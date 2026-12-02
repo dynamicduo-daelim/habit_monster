@@ -1,6 +1,23 @@
 # DB 공식 설계 메모 — 앱 · 서버에 맞추기
 
-## v1.14 (2026-11-26) — 지금 기준 (API 명세 v11 — 월간 배지, D-96)
+## v1.15 (2026-11-29) — 지금 기준 (API 명세 v12 — 업적 · 칭호 1차, D-102)
+
+윤서 요청(11-29)으로 Claude가 썼다. 근거는 `docs/제안/2026-11-29-업적-칭호-1차.md` · 퀘스트 5단계(`docs/quest/5-업적-칭호-1차.md`).
+
+**바뀐 것**
+- 새 테이블 `quest.achievement_def`(업적 — 코드 · 이름 · 순서) · `quest.achievement_stage`(단계 — 기준값 · 칭호(UNIQUE) · 골드) · `quest.user_achievement`(사용자 · 업적 · 단계 1줄, `UNIQUE` + 단계 복합 FK, 트리거 `tg_user_achievement_fixed` — UPDATE 금지)
+- 원장 사유 · 선물 출처 `QUEST_ACHIEVEMENT` (`source_ref` = `user_achievement.id`, 원장 `ref_id` = 선물 id — 다른 퀘스트 보상과 같음)
+- 시드: 업적 10종 · 28단계, 골드 합 370G (체크인 160 · 도감 210). 칭호 이름은 `[가정]`
+- 칭호 테이블은 없다 — 칭호는 단계에 붙어 있고, 표시 칭호 = 가장 최근에 받은 단계 (D-83). 카운터도 없다 — 서버가 다른 모듈 기록에서 다시 센다
+- `verify.sql` +12 (S-38 시드 · S-39 단계 순서 · S-40 도감 = 종 수 · S-41 단계 없는 업적 없음 · 받은 단계 검사 7 · S-31 권한에 업적 테이블) · S-1 FK 25쌍(+ `quest.user_achievement` → `identity.users`) · S-36 출처 4개. `verify_later.sql` L-A5 30쌍
+
+**검증 (11-29)**
+- 임시 PostgreSQL 16 새 DB(`schema → seed → schema_later → verify → verify_later`) **251개 모두 통과** (239 + 새 12)
+- v1.14 DB(`HEAD`의 schema · seed)에 `migrate-v1.15.sql` **두 번** → `schema_later` → 새 `verify` · `verify_later` 251개 통과. 확인 줄 `10 | 28 | 370 | 1 | 1 | 1 | 0`
+
+**이미 만든 DB에 적용** — `backend/db/migrate-v1.15.sql`을 한 번 (v1.14 적용 뒤, 두 번 실행해도 안전). **기존 데이터는 바꾸지 않는다** — 받은 단계는 새 서버가 판정할 때 지난 기록으로 넣는다. 새 설정 키가 없어 서버가 못 뜨지는 않지만, 테이블이 없으면 판정이 실패하므로 **새 서버 배포보다 먼저**.
+
+## v1.14 (2026-11-26) — (API 명세 v11 — 월간 배지, D-96)
 
 윤서 요청(11-26)으로 Claude가 썼다. 근거는 `docs/제안/2026-11-26-퀘스트-월간배지.md` · 퀘스트 4단계(`docs/quest/4-월간배지.md`).
 

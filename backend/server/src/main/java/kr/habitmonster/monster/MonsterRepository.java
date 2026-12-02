@@ -207,6 +207,14 @@ class MonsterRepository {
 			.param(userId).query(Integer.class).single();
 	}
 
+	/** 기록된 교감 수 (행동별). */
+	int affectionCount(long userId, String action) {
+		return db.sql("""
+			select count(*) from monster.affection_action a join monster.user_monster m on m.id = a.user_monster_id
+			 where m.user_id = ? and a.action_type = ?""")
+			.params(userId, action).query(Integer.class).single();
+	}
+
 	/** 가진 종 수 (도감 수). */
 	int dexCount(long userId) {
 		return db.sql("select dex_count from monster.monster_user where user_id = ?").param(userId).query(Integer.class)

@@ -10,5 +10,7 @@ public enum GiftSource {
 	/** 주간 퀘스트 완료 — {@code source_ref} = {@code quest.user_quest.id} */
 	QUEST_WEEKLY,
 	/** 월간 배지 성실볼 (v1.14) — {@code source_ref} = {@code quest.user_month.id}. 골드 없음 (원장 사유 없음) */
-	QUEST_MONTHLY
+	QUEST_MONTHLY,
+	/** 업적 단계 골드 (v1.15, D-102) — {@code source_ref} = {@code quest.user_achievement.id} */
+	QUEST_ACHIEVEMENT
 }
