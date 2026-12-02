@@ -858,7 +858,7 @@ class GameState extends ChangeNotifier {
   }
 
   /// `POST /monsters/{id}/feed` 응답: 경험치를 앱 공식으로 더한 뒤 레벨은 서버 값으로 맞춘다 (둘 다 레벨당 125).
-  /// [affection]은 간식일 때 서버가 준 지금 호감도 (응답 칸 이름은 윤서 API 확정 뒤 맞춘다).
+  /// [affection]은 쿠키일 때 서버가 준 지금 호감도 (`affection`, 물약은 null).
   void applyFeed(OwnedMonster m,
       {required ShopItem potion, required int expGained, required int levelAfter, required int remaining, int? affection}) {
     m.addExp(expGained);
@@ -868,6 +868,12 @@ class GameState extends ChangeNotifier {
       m.affection = affection;
       m.fedToday = true;
     }
+    notifyListeners();
+  }
+
+  /// 쿠키 409 `ALREADY_DONE_TODAY`: 호감도는 그대로, 오늘 먹은 것으로만 표시.
+  void applyFeedRefused(OwnedMonster m) {
+    m.fedToday = true;
     notifyListeners();
   }
 

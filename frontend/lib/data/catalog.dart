@@ -339,13 +339,13 @@ class Catalog {
   // 상점 아이템만 이름이 달라서 여기서 잇는다.
 
   /// DB `shop.shop_item.code` → 앱 아이템 id.
-  static const Map<String, String> itemIdByServerCode = {'POTION_S': 's', 'POTION_M': 'm', 'POTION_L': 'l', 'BALL': 'ball'};
+  static const Map<String, String> itemIdByServerCode = {'POTION_S': 's', 'POTION_M': 'm', 'POTION_L': 'l', 'COOKIE': 'cookie', 'BALL': 'ball'};
 
   /// 서버에 보낼 아이템 코드 (예: 하급 물약 → POTION_S).
   static String serverCodeOf(ShopItem item) =>
       itemIdByServerCode.entries.firstWhere((e) => e.value == item.id).key;
 
-  /// 서버 코드가 정해졌는지 (쿠키는 윤서 API · 시드가 나오기 전까지 없다).
+  /// 서버 코드가 정해졌는지 (쿠키도 서버 v13부터 `COOKIE`).
   static bool hasServerCode(ShopItem item) => itemIdByServerCode.containsValue(item.id);
 
   /// 서버 아이템 코드 → 앱 아이템. 모르는 코드면 null.
