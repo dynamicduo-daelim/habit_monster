@@ -193,14 +193,18 @@ class MainQueryApiTest extends PostgresTest {
 
 		as(access, get("/shop/items")).andExpect(status().isOk())
 			.andExpect(jsonPath("$.gold").value(0))
-			.andExpect(jsonPath("$.items.length()").value(4))
+			.andExpect(jsonPath("$.items.length()").value(5))
 			.andExpect(jsonPath("$.items[0].code").value("POTION_S"))
 			.andExpect(jsonPath("$.items[0].shortName").value("하급"))
 			.andExpect(jsonPath("$.items[0].price").value(20))
 			.andExpect(jsonPath("$.items[0].effectType").value("MONSTER_EXP"))
 			.andExpect(jsonPath("$.items[0].effectValue").value(20))
-			.andExpect(jsonPath("$.items[3].code").value("BALL"))
-			.andExpect(jsonPath("$.items[3].effectType").value("CAPTURE"));
+			.andExpect(jsonPath("$.items[3].code").value("COOKIE")) // v1.16: 쿠키는 물약 다음
+			.andExpect(jsonPath("$.items[3].price").value(10))
+			.andExpect(jsonPath("$.items[3].effectType").value("AFFECTION"))
+			.andExpect(jsonPath("$.items[3].effectValue").value(2))
+			.andExpect(jsonPath("$.items[4].code").value("BALL"))
+			.andExpect(jsonPath("$.items[4].effectType").value("CAPTURE"));
 
 		as(access, get("/inventory")).andExpect(jsonPath("$.items.length()").value(0));
 		jdbc.update("insert into shop.inventory (user_id, item_code, quantity) values (?, 'BALL', 2), (?, 'POTION_S', 0)",

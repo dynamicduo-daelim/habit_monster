@@ -1,6 +1,67 @@
 # DB 공식 설계 메모 — 앱 · 서버에 맞추기
 
-## v1.15 (2026-11-29) — 지금 기준 (API 명세 v12 — 업적 · 칭호 1차, D-102)
+## v1.17 (2026-12-02) — 지금 기준 (API 명세 v14 — 조건 깜짝 퀘스트, D-107)
+
+윤서 요청(12-02)으로 Claude가 썼다. 근거는 `docs/제안/2026-12-02-조건깜짝퀘스트.md` · 퀘스트 7단계(`docs/quest/7-조건깜짝퀘스트.md`).
+
+**바뀐 것**
+- `quest.user_quest`에 칸 2개 `target_user_monster_id` · `target_category_code` (둘 다 NULL 가능 — 대상 지정 퀘스트용, monster 스키마 id라 FK 없음 → S-1 쌍 수 그대로)
+- 새 테이블 `monster.partner_log(user_monster_id PK → user_monster)` — 파트너가 된 적 있는 몬스터 한 줄 · `monster.talk_log(user_monster_id, talk_date PK 둘)` — 말 걸기 날짜
+- 시드: 조건 깜짝 10개 (`kind = 'CONDITIONAL'`, 각 3G, `sort_order` 31~40, 제목의 `{name}`은 서버가 채움) · 설정 5개 `quest_cond_lonely_days` 3 · `quest_cond_partner_quiet_days` 3 · `quest_cond_gold` 300 · `quest_cond_field_below` 5 · `quest_cond_family_size` 3
+- `verify.sql` +9 (S-46 시드 · S-47 설정 · S-48 권한 · FK 없음 + 이력 · 날짜 검사 6)
+
+**검증 (12-02)**
+- 임시 PostgreSQL 16 새 DB(`schema → seed → schema_later → verify + verify_later`, **한 세션에서 이어서**) **272개 모두 통과** (263 + 새 9)
+- v1.16 DB(`HEAD`의 schema · seed)에 `migrate-v1.17.sql` **두 번** → `schema_later` → 같은 검사 272개 통과. 확인 줄 `2 | 2 | 10 | 5 | 0` (대상 칸 · 새 표 · 조건 깜짝 · 설정 · 파트너 이력 빠짐 없음)
+- **Supabase는 아직** — 사용자가 확인 쿼리(아래)를 돌려 결과를 준 뒤 적용
+
+**이미 만든 DB에 적용** — `backend/db/migrate-v1.17.sql`을 한 번 (v1.16 적용 뒤, 두 번 실행해도 안전). 기존 사용자 데이터는 바꾸지 않고 **지금 파트너인 몬스터만 `partner_log`에 한 줄씩** 넣는다. 새 서버는 `quest_cond_*` 키 5개가 없으면 뜨지 않으므로 **새 서버 배포보다 먼저**.
+
+**Supabase 확인 쿼리 (적용 전, 결과를 알려 주기)**:
+```sql
+SELECT
+  (SELECT count(*) FROM information_schema.columns WHERE table_schema = 'quest' AND table_name = 'user_quest'
+     AND column_name IN ('target_user_monster_id','target_category_code'))                 AS target_cols,   -- 0이어야 새로 들어감
+  (SELECT count(*) FROM information_schema.tables WHERE table_schema = 'monster'
+     AND table_name IN ('partner_log','talk_log'))                                         AS new_tables,    -- 0
+  (SELECT count(*) FROM quest.quest_def WHERE kind = 'CONDITIONAL')                        AS cond_defs,     -- 0
+  (SELECT count(*) FROM config.balance_config WHERE key LIKE 'quest_cond_%')               AS config_keys,   -- 0
+  (SELECT count(*) FROM monster.user_monster WHERE is_partner)                             AS partners,      -- 파트너 수 (이관 뒤 partner_log 줄 수와 같아야 함)
+  (SELECT count(*) FROM quest.quest_def WHERE kind = 'SURPRISE')                           AS surprise_defs; -- 10 (v1.16이 적용돼 있어야 함)
+```
+
+## v1.16 (2026-12-02) — (API 명세 v13 — 깜짝 퀘스트 + 쿠키, D-105 · D-106)
+
+윤서 요청(12-02)으로 Claude가 썼다. 근거는 `docs/제안/2026-12-02-깜짝퀘스트-쿠키.md` · 퀘스트 6단계(`docs/quest/6-깜짝퀘스트.md`).
+
+**바뀐 것**
+- 쿠키: `shop.item_effect`에 `AFFECTION` · `shop.shop_item`에 `COOKIE`(10G, 효과 `AFFECTION` 2, 순서 4) — **성실볼 순서는 4 → 5**. `monster.affection_action.action_type`에 `FEED` (하루 1회는 기존 기본 키). 오르는 양은 설정 `affection_feed_gain` 2 (`effect_value` 2는 표시용 — verify S-42가 같은지 본다)
+- 새 테이블 `quest.user_quest_target(user_quest_id, user_monster_id)` — 깜짝 퀘스트가 "서로 다른 몬스터"를 센 몬스터만 적는다 (지금은 말 걸기 3마리). 다른 스키마 FK 없음 — S-1 쌍 수는 그대로
+- 깜짝 퀘스트는 새 테이블 없이 `quest.user_quest` 줄 (`quest_def.kind = 'SURPRISE'`는 v1.11부터 허용) — 시드 10개, 각 3G, 이름 `[가정]`
+- 원장 사유 · 선물 출처 `QUEST_SURPRISE` (`source_ref` = `user_quest.id`, 원장 `ref_id` = 선물 id)
+- 설정 키 2개: `affection_feed_gain` 2 · `quest_surprise_chance` **0.5** `[가정]` (하루 최대 1개 · **주 상한 키는 만들지 않는다**, D-105)
+- `verify.sql`: S-42 쿠키 시드 · S-43 깜짝 시드 · S-44 설정 · S-45 깜짝 선물 출처 + 검사 8개 (FEED 하루 1회 · 센 몬스터 표 · 깜짝 선물 UNIQUE 등) = **+12**, S-36 출처 5개. 닫힌 집합 확장 시험이 `FEED`를 "정의 안 된 값" 예로 쓰던 것을 `HUG`로 바꿨다 (FEED가 정식 값이 돼서)
+
+**검증 (12-02)**
+- 임시 PostgreSQL 16 새 DB(`schema → seed → schema_later → verify → verify_later`) **263개 모두 통과** (251 + 새 12)
+- v1.15 DB(`HEAD`의 schema · seed)에 `migrate-v1.16.sql` **두 번** → `schema_later` → 새 `verify` · `verify_later` 263개 통과. 확인 줄 `1 | 5 | 1 | 10 | 2 | 1 | 1 | 0` (쿠키 · 성실볼 순서 · FEED 제약 · 깜짝 10개 · 설정 2 · 원장 사유 · 선물 출처 · 센 몬스터 줄)
+- **Supabase는 아직** — 사용자가 확인 쿼리(아래)를 돌려 결과를 준 뒤 적용
+
+**이미 만든 DB에 적용** — `backend/db/migrate-v1.16.sql`을 한 번 (v1.15 적용 뒤, 두 번 실행해도 안전). **기존 사용자 데이터는 바꾸지 않는다.** 새 서버는 `affection_feed_gain` · `quest_surprise_chance` 키가 없으면 뜨지 않으므로 **새 서버 배포보다 먼저**.
+
+**Supabase 확인 쿼리 (적용 전, 결과를 알려 주기)** — 이미 v1.16인지 · 옛 CHECK 이름이 맞는지 · `COOKIE`가 먼저 들어가 있지 않은지:
+```sql
+SELECT
+  (SELECT count(*) FROM shop.shop_item WHERE code = 'COOKIE')                                  AS cookie_exists,      -- 0이어야 새로 들어감
+  (SELECT sort_order FROM shop.shop_item WHERE code = 'BALL')                                  AS ball_order,         -- 4 (이미 5면 한 번 돌린 것)
+  (SELECT string_agg(pg_get_constraintdef(oid), ' / ') FROM pg_constraint
+     WHERE conname = 'affection_action_action_type_check')                                      AS action_type_check,  -- PET, PLAY, DRAG만 (이름이 안 나오면 NULL — 알려 주기)
+  (SELECT count(*) FROM quest.quest_def WHERE kind = 'SURPRISE')                               AS surprise_defs,      -- 0
+  (SELECT count(*) FROM config.balance_config WHERE key IN ('affection_feed_gain','quest_surprise_chance')) AS config_keys, -- 0
+  (SELECT to_regclass('quest.user_quest_target') IS NOT NULL)                                  AS target_table;       -- false
+```
+
+## v1.15 (2026-11-29) — (API 명세 v12 — 업적 · 칭호 1차, D-102)
 
 윤서 요청(11-29)으로 Claude가 썼다. 근거는 `docs/제안/2026-11-29-업적-칭호-1차.md` · 퀘스트 5단계(`docs/quest/5-업적-칭호-1차.md`).
 

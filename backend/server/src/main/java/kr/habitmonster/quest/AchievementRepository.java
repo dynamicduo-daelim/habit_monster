@@ -61,10 +61,12 @@ class AchievementRepository {
 			.param(userId).query(String.class).optional();
 	}
 
-	/** 완료한 퀘스트 수 (일일 · 주간). */
+	/** 완료한 퀘스트 수 (일일 · 주간만 — 깜짝은 세지 않는다, D-105). */
 	int doneQuestCount(long userId) {
-		return db.sql("select count(*) from quest.user_quest where user_id = ? and status = 'DONE'").param(userId)
-			.query(Integer.class).single();
+		return db.sql("""
+			select count(*) from quest.user_quest q join quest.quest_def d on d.code = q.quest_code
+			 where q.user_id = ? and q.status = 'DONE' and d.kind in ('DAILY','WEEKLY')""")
+			.param(userId).query(Integer.class).single();
 	}
 
 	/** 받은 월간 배지 수. */

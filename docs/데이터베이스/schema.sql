@@ -47,6 +47,15 @@
 -- v1.15 2026-11-29 (API 명세 v12 — 업적 · 칭호 1차, 결정 D-102, 제안서 docs/제안/2026-11-29-업적-칭호-1차.md)
 --   * quest.achievement_def(업적 마스터) · quest.achievement_stage(단계 — 기준값 · 칭호 · 골드) · quest.user_achievement(받은 단계, 바꾸지 않음)
 --   * 원장 사유 · 선물 출처 QUEST_ACHIEVEMENT (업적 골드는 선물함으로, D-89). 칭호 테이블은 없음 — 칭호는 단계에 붙어 있다
+-- v1.16 2026-12-02 (API 명세 v13 — 깜짝 퀘스트 + 쿠키, 결정 D-105 · D-106, 제안서 docs/제안/2026-12-02-깜짝퀘스트-쿠키.md)
+--   * 쿠키(간식): shop.item_effect AFFECTION · shop.shop_item COOKIE는 시드, monster.affection_action.action_type에 FEED (몬스터마다 하루 1회 — 기존 기본 키)
+--   * quest.user_quest_target 새로: 깜짝 퀘스트가 "서로 다른 몬스터"를 센 몬스터만 적는 표 (다른 스키마 FK 없음)
+--   * 원장 사유 · 선물 출처 QUEST_SURPRISE (깜짝 골드는 선물함으로, D-89). 깜짝 퀘스트 자체는 user_quest 줄 (quest_def kind SURPRISE는 v1.11부터 허용)
+-- v1.17 2026-12-02 (API 명세 v14 — 조건 깜짝 퀘스트, 결정 D-107, 제안서 docs/제안/2026-12-02-조건깜짝퀘스트.md)
+--   * quest.user_quest에 대상 칸 2개 target_user_monster_id · target_category_code (NULL 가능, 다른 스키마 FK 없음) — "외로운 ○○"처럼 그 몬스터에게 해야 센다
+--   * monster.partner_log 새로: 파트너가 된 적 있는 몬스터 (한 번이라도 되면 한 줄, 지우지 않음) — "오늘의 파트너" 판정
+--   * monster.talk_log 새로: 몬스터별 말 걸기 날짜 (하루 한 줄) — "파트너의 한마디" · "소원해진" 판정
+--   * 조건 깜짝 quest_def 10개 + 임계값 설정 5개는 시드. quest_def kind CONDITIONAL은 v1.11부터 허용
 -- 설계 문서: 04_논리물리모델.md (v1.7 반영 전)
 -- MVP 밖 구성요소(결제, 수치 변경 이력, AI 기억·호출 로그)는 schema_later.sql (이 파일 다음에 적용)
 --
@@ -516,7 +525,8 @@ INSERT INTO wallet.ledger_reason (code, direction, description) VALUES
  ('ADJUST','DEBIT','운영 보정 (회수)'),
  ('QUEST_DAILY','CREDIT','일일 퀘스트 완료'),    -- v1.11, ref_id = gift.gift.id (v1.13)
  ('QUEST_WEEKLY','CREDIT','주간 퀘스트 완료'),   -- v1.12, ref_id = gift.gift.id (v1.13)
- ('QUEST_ACHIEVEMENT','CREDIT','업적 달성 골드');   -- v1.15, ref_id = gift.gift.id
+ ('QUEST_ACHIEVEMENT','CREDIT','업적 달성 골드'),   -- v1.15, ref_id = gift.gift.id
+ ('QUEST_SURPRISE','CREDIT','깜짝 퀘스트 골드');    -- v1.16, ref_id = gift.gift.id
 
 CREATE TABLE wallet.wallet_ledger (
   id             BIGINT       GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
@@ -550,10 +560,11 @@ CREATE TABLE shop.item_effect (
 );
 INSERT INTO shop.item_effect (code, description) VALUES
  ('MONSTER_EXP','몬스터 개체 경험치'),
- ('CAPTURE','등장한 몬스터 포획 시도');   -- v1.5: 탐색 추가권 → 포획용
+ ('CAPTURE','등장한 몬스터 포획 시도'),   -- v1.5: 탐색 추가권 → 포획용
+ ('AFFECTION','몬스터 호감도');           -- v1.16: 쿠키(간식) — 오르는 양은 설정 affection_feed_gain
 
 CREATE TABLE shop.shop_item (
-  code          TEXT         PRIMARY KEY,           -- POTION_S, POTION_M, POTION_L, BALL(포획용)
+  code          TEXT         PRIMARY KEY,           -- POTION_S, POTION_M, POTION_L, COOKIE(간식, v1.16), BALL(포획용)
   name          VARCHAR(30)  NOT NULL,
   short_name    VARCHAR(10)  NOT NULL,
   price         INT          NOT NULL CHECK (price > 0),
@@ -806,10 +817,24 @@ CREATE TRIGGER tg_encounter_no_reopen BEFORE UPDATE ON monster.explore_log
 CREATE TABLE monster.affection_action (
   user_monster_id  BIGINT       NOT NULL REFERENCES monster.user_monster(id),
   action_date      DATE         NOT NULL,
-  action_type      TEXT         NOT NULL CHECK (action_type IN ('PET','PLAY','DRAG')),   -- v1.10 DRAG: 필드 끌기
+  action_type      TEXT         NOT NULL CHECK (action_type IN ('PET','PLAY','DRAG','FEED')),   -- v1.10 DRAG: 필드 끌기 · v1.16 FEED: 쿠키(간식)
   gain             SMALLINT     NOT NULL CHECK (gain >= 0),   -- 최대치면 0
   acted_at         TIMESTAMPTZ  NOT NULL DEFAULT now(),
   PRIMARY KEY (user_monster_id, action_date, action_type)    -- 하루 1회 (BR-59)
+);
+
+-- 파트너가 된 적 있는 몬스터 (v1.17): "안 써 본 몬스터를 파트너로"(조건 깜짝 COND_PARTNER_TODAY) 판정.
+-- 줄은 처음 파트너가 되는 순간 한 번만 넣고 지우지 않는다 (되돌려도 "써 본" 몬스터). 이관 때 지금 파트너는 한 줄씩 넣는다
+CREATE TABLE monster.partner_log (
+  user_monster_id   BIGINT       PRIMARY KEY REFERENCES monster.user_monster(id),
+  first_partner_at  TIMESTAMPTZ  NOT NULL DEFAULT now()
+);
+
+-- 몬스터별 말 걸기 날짜 (v1.17): "파트너가 3일 말 걸기를 못 받음" 판정. 하루 한 줄 — 기록이 없으면 서버는 acquired_at을 기준으로 삼는다
+CREATE TABLE monster.talk_log (
+  user_monster_id  BIGINT  NOT NULL REFERENCES monster.user_monster(id),
+  talk_date        DATE    NOT NULL,
+  PRIMARY KEY (user_monster_id, talk_date)
 );
 
 -- =====================================================================
@@ -956,9 +981,22 @@ CREATE TABLE quest.user_quest (
   status        TEXT         NOT NULL DEFAULT 'IN_PROGRESS' CHECK (status IN ('IN_PROGRESS','DONE')),
   created_at    TIMESTAMPTZ  NOT NULL DEFAULT now(),
   completed_at  TIMESTAMPTZ  NULL,
+  -- 대상 지정 퀘스트 (v1.17, 조건 깜짝): 그 몬스터 · 그 카테고리에 한 일만 센다. 일반 퀘스트는 둘 다 NULL.
+  -- monster 스키마 id라 FK는 없다 (모듈 = 스키마 — 원칙 1, verify S-1 쌍 수 그대로)
+  target_user_monster_id  BIGINT      NULL,
+  target_category_code    TEXT        NULL,
   CONSTRAINT uq_user_quest UNIQUE (user_id, period_start, quest_code),
   CONSTRAINT ck_user_quest_done     CHECK ((status = 'DONE') = (completed_at IS NOT NULL)),
   CONSTRAINT ck_user_quest_progress CHECK (progress <= target)
+);
+
+-- 깜짝 퀘스트가 센 몬스터 (v1.16, D-105): "서로 다른 몬스터 N마리" 중 기록으로 다시 셀 수 없는 것 (지금은 말 걸기 3마리).
+--  * 쓰다듬기 · 끌기는 monster.affection_action에서 다시 세므로 여기 적지 않는다
+--  * user_monster_id는 monster 스키마 id지만 FK를 걸지 않는다 (모듈 = 스키마 — 원칙 1, verify S-1 쌍 수 그대로)
+CREATE TABLE quest.user_quest_target (
+  user_quest_id    BIGINT  NOT NULL REFERENCES quest.user_quest(id),
+  user_monster_id  BIGINT  NOT NULL,
+  PRIMARY KEY (user_quest_id, user_monster_id)      -- 같은 몬스터는 한 번만 센다
 );
 
 -- 월간 배지 (v1.14, D-96): 사용자 · 월 1줄. 퀘스트를 완료할 때마다 completed_count + 1 (카운터).
@@ -1037,13 +1075,14 @@ INSERT INTO gift.gift_source (code, description) VALUES
  ('QUEST_DAILY','일일 퀘스트 완료'),
  ('QUEST_WEEKLY','주간 퀘스트 완료'),
  ('QUEST_MONTHLY','월간 배지 (성실볼)'),   -- v1.14, source_ref = quest.user_month.id
- ('QUEST_ACHIEVEMENT','업적 달성 골드');   -- v1.15, source_ref = quest.user_achievement.id
+ ('QUEST_ACHIEVEMENT','업적 달성 골드'),   -- v1.15, source_ref = quest.user_achievement.id
+ ('QUEST_SURPRISE','깜짝 퀘스트 골드');    -- v1.16, source_ref = quest.user_quest.id
 
 CREATE TABLE gift.gift (
   id             BIGINT       GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
   user_id        BIGINT       NOT NULL REFERENCES identity.users(id),
   source_code    TEXT         NOT NULL REFERENCES gift.gift_source(code),
-  source_ref     VARCHAR(64)  NOT NULL,                -- QUEST_DAILY · QUEST_WEEKLY → quest.user_quest.id / QUEST_MONTHLY → quest.user_month.id / QUEST_ACHIEVEMENT → quest.user_achievement.id
+  source_ref     VARCHAR(64)  NOT NULL,                -- QUEST_DAILY · QUEST_WEEKLY · QUEST_SURPRISE → quest.user_quest.id / QUEST_MONTHLY → quest.user_month.id / QUEST_ACHIEVEMENT → quest.user_achievement.id
   title          VARCHAR(40)  NOT NULL,                -- 만들 때 고정 (퀘스트 제목 등)
   gold           INT          NOT NULL DEFAULT 0 CHECK (gold >= 0),
   item_code      TEXT         NULL REFERENCES shop.shop_item(code),

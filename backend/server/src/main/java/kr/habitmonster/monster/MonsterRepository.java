@@ -207,6 +207,28 @@ class MonsterRepository {
 			.param(userId).query(Integer.class).single();
 	}
 
+	/** 가진 몬스터 수 (필드 · 가방 모두) — 깜짝 퀘스트의 "몬스터 2마리 이상" 같은 등장 조건. */
+	int monsterCount(long userId) {
+		return db.sql("select count(*) from monster.user_monster where user_id = ?").param(userId).query(Integer.class).single();
+	}
+
+	/** 그날 그 행동을 한 서로 다른 몬스터 수 (깜짝 퀘스트 "서로 다른 몬스터 N마리"는 이 기록에서 다시 센다). */
+	int actionMonsterCount(long userId, LocalDate day, String action) {
+		return db.sql("""
+			select count(*) from monster.affection_action a join monster.user_monster m on m.id = a.user_monster_id
+			 where m.user_id = ? and a.action_date = ? and a.action_type = ?""")
+			.params(userId, day, action).query(Integer.class).single();
+	}
+
+	/** 그날 아직 그 행동(쿠키 FEED)을 안 한 몬스터 수. */
+	int withoutActionCount(long userId, LocalDate day, String action) {
+		return db.sql("""
+			select count(*) from monster.user_monster m
+			 where m.user_id = ? and not exists (select 1 from monster.affection_action a
+			        where a.user_monster_id = m.id and a.action_date = ? and a.action_type = ?)""")
+			.params(userId, day, action).query(Integer.class).single();
+	}
+
 	/** 기록된 교감 수 (행동별). */
 	int affectionCount(long userId, String action) {
 		return db.sql("""
@@ -270,6 +292,71 @@ class MonsterRepository {
 	void markPartner(long userMonsterId) {
 		db.sql("update monster.user_monster set is_partner = true, updated_at = now() where id = ?").param(userMonsterId)
 			.update();
+	}
+
+	// ---------- 조건 깜짝 퀘스트 재료 (v1.17, D-107) ----------
+	record RefRow(long userMonsterId, String name) {
+	}
+
+	/**
+	 * 쓰다듬기를 오래 못 받은 몬스터 — 가장 오래된 한 마리. 마지막 쓰다듬기 날짜가 {@code cutoff} 이하이거나,
+	 * 한 번도 안 쓰다듬었으면 {@code acquiredBefore} 전에 얻은 몬스터 (새로 얻은 몬스터를 바로 "외롭다"고 하지 않게).
+	 */
+	Optional<RefRow> lonelyMonster(long userId, LocalDate cutoff, java.time.Instant acquiredBefore) {
+		return db.sql("""
+			select m.id as user_monster_id, s.name
+			  from monster.user_monster m join monster.monster_species s on s.id = m.species_id
+			 where m.user_id = :user
+			   and (coalesce((select max(a.action_date) from monster.affection_action a
+			                   where a.user_monster_id = m.id and a.action_type = 'PET') <= :cutoff,
+			                 m.acquired_at < :acquiredBefore))
+			 order by coalesce((select max(a.action_date) from monster.affection_action a
+			                     where a.user_monster_id = m.id and a.action_type = 'PET'), date '0001-01-01'), m.acquired_at, m.id
+			 limit 1""")
+			.param("user", userId).param("cutoff", cutoff).param("acquiredBefore", java.sql.Timestamp.from(acquiredBefore))
+			.query(RefRow.class).optional();
+	}
+
+	/** 말 걸기를 오래 못 받은 파트너 (마지막 말 걸기 날짜 ≤ cutoff, 기록이 없으면 acquiredBefore 전에 얻은 파트너). */
+	Optional<RefRow> quietPartner(long userId, LocalDate cutoff, java.time.Instant acquiredBefore) {
+		return db.sql("""
+			select m.id as user_monster_id, s.name
+			  from monster.user_monster m join monster.monster_species s on s.id = m.species_id
+			 where m.user_id = :user and m.is_partner
+			   and coalesce((select max(t.talk_date) from monster.talk_log t where t.user_monster_id = m.id) <= :cutoff,
+			                m.acquired_at < :acquiredBefore)""")
+			.param("user", userId).param("cutoff", cutoff).param("acquiredBefore", java.sql.Timestamp.from(acquiredBefore))
+			.query(RefRow.class).optional();
+	}
+
+	/** 파트너가 된 적 없는 몬스터 수. */
+	int neverPartnerCount(long userId) {
+		return db.sql("""
+			select count(*) from monster.user_monster m
+			 where m.user_id = ? and not exists (select 1 from monster.partner_log p where p.user_monster_id = m.id)""")
+			.param(userId).query(Integer.class).single();
+	}
+
+	/** 파트너 이력에 한 줄 넣는다. 처음이면 true (이미 있으면 false). */
+	boolean insertPartnerLog(long userMonsterId) {
+		return db.sql("insert into monster.partner_log (user_monster_id) values (?) on conflict do nothing")
+			.param(userMonsterId).update() == 1;
+	}
+
+	/** 그날 말 걸기 날짜 한 줄 (하루 한 줄 — 여러 번 걸어도 하나). */
+	void insertTalkLog(long userMonsterId, LocalDate day) {
+		db.sql("insert into monster.talk_log (user_monster_id, talk_date) values (?, ?) on conflict do nothing")
+			.params(userMonsterId, day).update();
+	}
+
+	/** 그날 쓰다듬기를 받은, 그 카테고리의 서로 다른 몬스터 수. */
+	int petCountInCategory(long userId, LocalDate day, String categoryCode) {
+		return db.sql("""
+			select count(*) from monster.affection_action a
+			  join monster.user_monster m on m.id = a.user_monster_id
+			  join monster.monster_species s on s.id = m.species_id
+			 where m.user_id = ? and a.action_date = ? and a.action_type = 'PET' and s.category_code = ?""")
+			.params(userId, day, categoryCode).query(Integer.class).single();
 	}
 
 	/** 종의 호감도 단계별 대사 (시드 순서). */

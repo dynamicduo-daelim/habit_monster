@@ -174,6 +174,9 @@ public class MonsterService {
 			.orElseThrow(() -> new IllegalStateException("스타터 종 없음: " + categoryCode));
 		String location = fieldCount < config.fieldMax() ? "FIELD" : "BAG";
 		long id = monsters.insertMonster(userId, s.id(), config.starterAffection(), location, partner, "STARTER");
+		if (partner) {
+			monsters.insertPartnerLog(id); // 조건 깜짝 "오늘의 파트너"가 써 본 몬스터를 가린다 (D-107)
+		}
 		monsters.insertStarterGrant(userId, categoryCode, id, s.id());
 		if (monsters.addDexEntry(userId, s.id())) {
 			events.publishEvent(new DexAdded(userId, s.id())); // 업적 DEX_COUNT (D-102)
@@ -318,9 +321,12 @@ public class MonsterService {
 	public record FeedRequest(String itemCode) {
 	}
 
-	/** {@code POST /monsters/{id}/feed} 응답 (명세 그대로). */
+	/**
+	 * {@code POST /monsters/{id}/feed} 응답 (명세 그대로). 뒤의 세 칸은 쿠키(v13)일 때만 값이 있고 물약이면 null —
+	 * 칸만 늘어서 옛 앱은 영향이 없다.
+	 */
 	public record Fed(int expGained, int levelBefore, int levelAfter, int stageBefore, int stageAfter, boolean evolved,
-			int remainingQuantity) {
+			int remainingQuantity, Integer affectionGain, Integer affection, String affectionTier) {
 	}
 
 	public record AffectionRequest(String action) {
@@ -351,6 +357,7 @@ public class MonsterService {
 	}
 
 	/**
+	 * 간식 주기 — 물약(경험치) 또는 쿠키(호감도, v13 · D-106).
 	 * 물약 먹이기 (명세 이름은 "간식 주기"). 몬스터 사용자 잠금 → 내 몬스터 · 최대 레벨 확인 → 물약 1개(상점 모듈, {@code FEED:<키>})
 	 * → 경험치 · 레벨(레벨당 {@code monster_exp_per_level}, 최대 {@code monster_max_level}) · 진화 단계 → 성장 기록.
 	 * 레벨은 내려가지 않는다 (DB 원칙 6).
@@ -361,6 +368,9 @@ public class MonsterService {
 	public Fed feed(long userId, long userMonsterId, UUID key, FeedRequest req) {
 		monsters.lockMonsterUser(userId);
 		MonsterRow m = mine(userId, userMonsterId);
+		if (ShopService.COOKIE.equals(req.itemCode())) {
+			return feedCookie(userId, m, key);
+		}
 		int exp = Optional.ofNullable(req.itemCode()).flatMap(shop::potionExp)
 			.orElseThrow(() -> new ApiException(ErrorCode.INVALID_REQUEST));
 		if (m.level() >= config.monsterMaxLevel()) {
@@ -373,7 +383,33 @@ public class MonsterService {
 		monsters.insertGrowthLog(m.userMonsterId(), potion.consumptionId(), exp, total, m.level(), level);
 		int stageBefore = config.stageOf(m.level());
 		int stageAfter = config.stageOf(level);
-		return new Fed(exp, m.level(), level, stageBefore, stageAfter, stageAfter > stageBefore, potion.remaining());
+		events.publishEvent(new MonsterFed(userId, m.userMonsterId(), dates.today(), req.itemCode())); // 조건 깜짝 (D-107)
+		return new Fed(exp, m.level(), level, stageBefore, stageAfter, stageAfter > stageBefore, potion.remaining(), null,
+				null, null);
+	}
+
+	/**
+	 * 쿠키 먹이기 (v13, D-106): 호감도 {@code affection_feed_gain}만 오른다 (경험치 · 레벨은 그대로 — 최종형에게도 줄 수 있다).
+	 * <b>쿠키를 쓰기 전에</b> 거절을 가린다: 호감도가 이미 최대이거나 오늘 이미 쿠키를 먹은 몬스터면 409 {@code ALREADY_DONE_TODAY}이고
+	 * 쿠키는 그대로다. 오늘 쿠키 기록은 (몬스터, 날짜, FEED) 기본 키라 동시에 와도 하나만 들어가고, 쿠키가 없으면(422)
+	 * 트랜잭션이 되돌아가 기록도 남지 않는다.
+	 */
+	private Fed feedCookie(long userId, MonsterRow m, UUID key) {
+		if (m.affection() >= config.affectionMax()) {
+			throw new ApiException(ErrorCode.ALREADY_DONE_TODAY, "호감도가 가득 찼어요. 쿠키는 그대로 있어요");
+		}
+		LocalDate today = dates.today();
+		int gain = Math.min(config.affectionFeedGain(), config.affectionMax() - m.affection());
+		if (!monsters.insertAffectionAction(m.userMonsterId(), today, "FEED", gain)) {
+			throw new ApiException(ErrorCode.ALREADY_DONE_TODAY, "오늘은 이미 쿠키를 먹었어요. 쿠키는 그대로 있어요");
+		}
+		Consumed cookie = shop.useCookie(userId, "FEED:" + key); // 없으면 422 — 위 기록도 함께 되돌아간다
+		int affection = m.affection() + gain;
+		monsters.updateAffection(m.userMonsterId(), affection);
+		events.publishEvent(new MonsterFed(userId, m.userMonsterId(), today, ShopService.COOKIE)); // 깜짝 퀘스트 (D-105)
+		int stage = config.stageOf(m.level());
+		return new Fed(0, m.level(), m.level(), stage, stage, false, cookie.remaining(), gain, affection,
+				config.affectionTier(affection));
 	}
 
 	/**
@@ -423,6 +459,7 @@ public class MonsterService {
 		String tier = config.affectionTier(m.affection());
 		List<String> lines = monsters.lines(m.speciesId(), tier);
 		String line = lines.isEmpty() ? "..." : lines.get(Math.min(lines.size() - 1, (int) (dice.roll() * lines.size())));
+		monsters.insertTalkLog(m.userMonsterId(), dates.today()); // 조건 깜짝 "파트너의 한마디" 판정 (D-107)
 		events.publishEvent(new MonsterTalked(userId, m.userMonsterId(), dates.today()));
 		return new Line(tier, line);
 	}
@@ -451,6 +488,7 @@ public class MonsterService {
 			throw new ApiException(ErrorCode.FIELD_LIMIT);
 		}
 		monsters.updateLocation(m.userMonsterId(), to);
+		events.publishEvent(new MonsterMoved(userId, m.userMonsterId(), dates.today(), to)); // 실제로 옮겼을 때만 (깜짝 퀘스트)
 		return new Moved(m.userMonsterId(), to, to.equals("FIELD") ? field + 1 : field - 1);
 	}
 
@@ -465,6 +503,8 @@ public class MonsterService {
 		if (!m.isPartner()) {
 			monsters.clearPartner(userId);
 			monsters.markPartner(m.userMonsterId());
+			boolean first = monsters.insertPartnerLog(m.userMonsterId()); // 처음 파트너가 되는 몬스터인가 (D-107)
+			events.publishEvent(new PartnerSet(userId, m.userMonsterId(), dates.today(), first)); // 실제로 바뀌었을 때만 (깜짝 퀘스트)
 		}
 		return new PartnerChanged(m.userMonsterId());
 	}
@@ -501,6 +541,115 @@ public class MonsterService {
 	@Transactional(readOnly = true)
 	public int dexCount(long userId) {
 		return monsters.dexCount(userId);
+	}
+
+	/** 가진 몬스터 수 (필드 · 가방 모두). */
+	@Transactional(readOnly = true)
+	public int monsterCount(long userId) {
+		return monsters.monsterCount(userId);
+	}
+
+	/** 그날 그 행동({@code PET} · {@code DRAG} …)을 한 서로 다른 몬스터 수 (깜짝 퀘스트, D-105). */
+	@Transactional(readOnly = true)
+	public int actionMonsterCount(long userId, LocalDate day, String action) {
+		return monsters.actionMonsterCount(userId, day, action);
+	}
+
+	/** 그날 쿠키를 아직 안 먹은 몬스터 수 (깜짝 퀘스트 "한 입만"의 등장 조건). */
+	@Transactional(readOnly = true)
+	public int unfedCount(long userId, LocalDate day) {
+		return monsters.withoutActionCount(userId, day, "FEED");
+	}
+
+	// ---------- 조건 깜짝 퀘스트 재료 (v1.17, D-107) ----------
+	/** 몬스터 한 마리의 이름표 — 조건 깜짝의 대상 지정과 제목({name})에 쓴다. */
+	public record MonsterRef(long userMonsterId, String name) {
+	}
+
+	/** 그날(오늘) 몇 일 전까지를 "못 받았다"로 볼지 — 그날 {@code days}일 전 날짜 (같거나 이전이면 해당). */
+	private LocalDate cutoff(LocalDate today, int days) {
+		return today.minusDays(days);
+	}
+
+	/** 쓰다듬기를 {@code days}일 이상 못 받은 몬스터 — 가장 오래된 한 마리. */
+	@Transactional(readOnly = true)
+	public Optional<MonsterRef> lonelyMonster(long userId, LocalDate today, int days) {
+		LocalDate cutoff = cutoff(today, days);
+		return monsters.lonelyMonster(userId, cutoff, dates.startOf(cutoff.plusDays(1)))
+			.map(r -> new MonsterRef(r.userMonsterId(), r.name()));
+	}
+
+	/** 말 걸기를 {@code days}일 이상 못 받은 파트너. */
+	@Transactional(readOnly = true)
+	public Optional<MonsterRef> quietPartner(long userId, LocalDate today, int days) {
+		LocalDate cutoff = cutoff(today, days);
+		return monsters.quietPartner(userId, cutoff, dates.startOf(cutoff.plusDays(1)))
+			.map(r -> new MonsterRef(r.userMonsterId(), r.name()));
+	}
+
+	/** 호감도 단계가 LOW인 몬스터 중 호감도가 가장 낮은 한 마리 (같으면 id 작은 쪽). */
+	@Transactional(readOnly = true)
+	public Optional<MonsterRef> gloomyMonster(long userId) {
+		return monsters.monsters(userId, null).stream().filter(m -> "LOW".equals(config.affectionTier(m.affection())))
+			.min(java.util.Comparator.comparingInt(MonsterRow::affection).thenComparingLong(MonsterRow::userMonsterId))
+			.map(m -> new MonsterRef(m.userMonsterId(), m.name()));
+	}
+
+	/** 진화까지 정확히 1레벨 남은 몬스터 중 레벨이 가장 높은 한 마리 (최종형 · 진화 레벨에 이미 닿은 것은 제외). */
+	@Transactional(readOnly = true)
+	public Optional<MonsterRef> oneStepMonster(long userId) {
+		return monsters.monsters(userId, null).stream().filter(m -> {
+			Integer next = config.nextEvolutionLevel(m.level());
+			return next != null && next == m.level() + 1;
+		}).max(java.util.Comparator.comparingInt(MonsterRow::level).thenComparing(MonsterRow::userMonsterId,
+				java.util.Comparator.reverseOrder()))
+			.map(m -> new MonsterRef(m.userMonsterId(), m.name()));
+	}
+
+	/** 가방에 있는 몬스터가 있는지. */
+	@Transactional(readOnly = true)
+	public boolean hasBagMonster(long userId) {
+		return monsters.monsterCount(userId) > monsters.fieldCount(userId);
+	}
+
+	/** 파트너가 된 적 없는 몬스터 수. */
+	@Transactional(readOnly = true)
+	public int neverPartnerCount(long userId) {
+		return monsters.neverPartnerCount(userId);
+	}
+
+	/** 필드에 같은 카테고리 몬스터가 {@code size}마리 이상인 카테고리 — 가장 많은 쪽 (같으면 카테고리 코드 순). */
+	@Transactional(readOnly = true)
+	public Optional<String> familyCategory(long userId, int size) {
+		Map<String, Long> counts = monsters.monsters(userId, "FIELD").stream()
+			.collect(java.util.stream.Collectors.groupingBy(MonsterRow::categoryCode, java.util.stream.Collectors.counting()));
+		return counts.entrySet().stream().filter(e -> e.getValue() >= size)
+			.max(Map.Entry.<String, Long>comparingByValue().thenComparing(Map.Entry.comparingByKey(java.util.Comparator.reverseOrder())))
+			.map(Map.Entry::getKey);
+	}
+
+	/** 그날 쓰다듬기를 받은, 그 카테고리의 서로 다른 몬스터 수. */
+	@Transactional(readOnly = true)
+	public int petCountInCategory(long userId, LocalDate day, String categoryCode) {
+		return monsters.petCountInCategory(userId, day, categoryCode);
+	}
+
+	/** 연 카테고리 중 아직 못 만난(UNKNOWN) 종이 가장 많은 카테고리 (같으면 카테고리 코드 순). */
+	@Transactional(readOnly = true)
+	public Optional<String> mostUnknownCategory(long userId, List<String> openedCategories) {
+		Map<String, Long> counts = monsters.dex(userId, null).stream()
+			.filter(r -> openedCategories.contains(r.categoryCode()) && !r.owned() && !r.seen())
+			.collect(java.util.stream.Collectors.groupingBy(MonsterRepository.DexRow::categoryCode,
+					java.util.stream.Collectors.counting()));
+		return counts.entrySet().stream()
+			.max(Map.Entry.<String, Long>comparingByValue().thenComparing(Map.Entry.comparingByKey(java.util.Comparator.reverseOrder())))
+			.map(Map.Entry::getKey);
+	}
+
+	/** 내 몬스터의 종 이름 (제목의 {name}). 남의 몬스터 · 없는 id면 비어 있다. */
+	@Transactional(readOnly = true)
+	public Optional<String> speciesName(long userId, long userMonsterId) {
+		return monsters.monster(userId, userMonsterId).map(MonsterRow::name);
 	}
 
 	/** 기록된 교감 수 — 행동({@code PET} · {@code PLAY} · {@code DRAG})별, 모든 몬스터 · 모든 날 (업적, D-102). */
