@@ -20,6 +20,7 @@
 -- v1.15: 업적 (시드 10종 · 28단계 · 기준값 순서 · 도감 = 종 수 · 받은 단계 한 번만 · 수정 금지 · 업적 골드 선물) · QUEST_ACHIEVEMENT
 -- v1.16: 쿠키 (시드 · 효과 AFFECTION · 호감도 값 = 설정 · FEED 하루 1회) · 깜짝 퀘스트 (시드 10개 · 3G · 센 몬스터 표 한 번만) · QUEST_SURPRISE · 설정 2개.
 --        닫힌 집합 확장 시험이 FEED를 예로 쓰던 것을 HUG로 바꿈 (FEED가 이제 정식 값)
+-- v1.17: 조건 깜짝 (시드 10개 · 대상 칸 · 파트너 이력 · 말 걸기 날짜 · 임계값 설정 5개)
 -- =====================================================================
 CREATE TEMP TABLE _result (id text, ok boolean, note text);
 
@@ -995,6 +996,41 @@ SELECT 'S-45 깜짝 선물 출처는 원장 사유(CREDIT)에 있다 (v1.16)',
        EXISTS (SELECT 1 FROM wallet.ledger_reason WHERE code = 'QUEST_SURPRISE' AND direction = 'CREDIT')
    AND NOT EXISTS (SELECT 1 FROM gift.gift g WHERE g.source_code = 'QUEST_SURPRISE' AND g.gold > 0
                    AND NOT EXISTS (SELECT 1 FROM wallet.ledger_reason r WHERE r.code = g.source_code AND r.direction = 'CREDIT')), '';
+
+-- ---------- v1.17 조건 깜짝 퀘스트 ----------
+INSERT INTO _result
+SELECT 'S-46 조건 깜짝 시드 v1.17 (10개 · 각 3G · 목표 1 · 가족 사진만 3 · 순서 31~40)',
+       (SELECT count(*) FROM quest.quest_def WHERE kind = 'CONDITIONAL' AND is_active) = 10
+   AND (SELECT string_agg(code || ':' || target_count || ':' || reward_gold, ',' ORDER BY sort_order) FROM quest.quest_def WHERE kind = 'CONDITIONAL')
+       = 'COND_LONELY:1:3,COND_GLOOMY:1:3,COND_ONE_STEP:1:3,COND_HEAVY_WALLET:1:3,COND_EMPTY_SPOT:1:3,COND_PARTNER_TODAY:1:3,COND_UNKNOWN_SHADOW:1:3,COND_PARTNER_WORD:1:3,COND_FAMILY:3:3,COND_UNLOCK:1:3'
+   AND (SELECT min(sort_order) FROM quest.quest_def WHERE kind = 'CONDITIONAL') = 31
+   AND (SELECT max(sort_order) FROM quest.quest_def WHERE kind = 'SURPRISE') < 31, '';
+INSERT INTO _result
+SELECT 'S-47 설정값 v1.17 (외로움 3일 · 파트너 말 걸기 3일 · 골드 300 · 필드 5 미만 · 가족 3마리)',
+       (SELECT value FROM config.balance_config WHERE key = 'quest_cond_lonely_days') = '3'::jsonb
+   AND (SELECT value FROM config.balance_config WHERE key = 'quest_cond_partner_quiet_days') = '3'::jsonb
+   AND (SELECT value FROM config.balance_config WHERE key = 'quest_cond_gold') = '300'::jsonb
+   AND (SELECT value FROM config.balance_config WHERE key = 'quest_cond_field_below') = '5'::jsonb
+   AND (SELECT value FROM config.balance_config WHERE key = 'quest_cond_family_size') = '3'::jsonb, '';
+SELECT pg_temp.expect_ok  ('v1.17 대상 지정 조건 깜짝 행 (대상 몬스터 · 카테고리 칸)',
+  $$INSERT INTO quest.user_quest (user_id, period_start, quest_code, target, reward_gold, target_user_monster_id, target_category_code)
+    SELECT 1, '2026-10-06', 'COND_LONELY', 1, 3, m.id, NULL FROM monster.user_monster m
+    WHERE m.user_id = 1 AND m.species_id = 1 AND m.acquired_via = 'STARTER'$$);
+SELECT pg_temp.expect_ok  ('v1.17 파트너 이력 (몬스터당 한 줄)',
+  $$INSERT INTO monster.partner_log (user_monster_id) SELECT id FROM monster.user_monster WHERE user_id = 1 AND species_id = 1 AND acquired_via = 'STARTER'$$);
+SELECT pg_temp.expect_fail('v1.17 같은 몬스터의 파트너 이력 두 번 불가',
+  $$INSERT INTO monster.partner_log (user_monster_id) SELECT id FROM monster.user_monster WHERE user_id = 1 AND species_id = 1 AND acquired_via = 'STARTER'$$);
+SELECT pg_temp.expect_ok  ('v1.17 말 걸기 날짜 (몬스터 · 날짜당 한 줄)',
+  $$INSERT INTO monster.talk_log (user_monster_id, talk_date) SELECT id, '2026-10-06' FROM monster.user_monster WHERE user_id = 1 AND species_id = 1 AND acquired_via = 'STARTER'$$);
+SELECT pg_temp.expect_fail('v1.17 같은 날 같은 몬스터 말 걸기 줄 두 번 불가',
+  $$INSERT INTO monster.talk_log (user_monster_id, talk_date) SELECT id, '2026-10-06' FROM monster.user_monster WHERE user_id = 1 AND species_id = 1 AND acquired_via = 'STARTER'$$);
+SELECT pg_temp.expect_fail('v1.17 없는 몬스터의 파트너 이력 · 말 걸기 줄 불가',
+  $$INSERT INTO monster.partner_log (user_monster_id) VALUES (999999)$$);
+INSERT INTO _result
+SELECT 'S-48 새 표 권한 (app_core가 partner_log · talk_log를 읽고 쓴다) · 대상 칸은 monster FK 없음 (v1.17)',
+       has_table_privilege('app_core','monster.partner_log','INSERT') AND has_table_privilege('app_core','monster.talk_log','INSERT')
+   AND NOT EXISTS (SELECT 1 FROM pg_constraint c WHERE c.conrelid = 'quest.user_quest'::regclass AND c.contype = 'f'
+                   AND c.confrelid <> 'identity.users'::regclass AND c.confrelid <> 'quest.quest_def'::regclass), '';
 
 -- ---------- api: 중복 요청 방지 키 (v1.7) ----------
 SELECT pg_temp.expect_ok  ('v1.7 키 등록 (처리 중)',

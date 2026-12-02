@@ -12,6 +12,7 @@
 -- v1.13 2026-11-26: 바뀐 것 없음 — 선물 출처 코드(gift.gift_source)는 원장 사유처럼 schema.sql에 있다 (API 명세 v10, D-89)
 -- v1.14 2026-11-26: 월간 배지 quest_monthly_target 20 · quest_monthly_ball_reward 1 (API 명세 v11, D-96)
 -- v1.15 2026-11-29: 업적 10종 · 단계 28개(칭호 · 골드) quest.achievement_def · achievement_stage (API 명세 v12, D-102)
+-- v1.17 2026-12-02: 조건 깜짝 퀘스트 10개(각 3G, sort_order 31~40) · 임계값 설정 5개 (API 명세 v14, D-107)
 -- v1.16 2026-12-02: 쿠키(COOKIE 10G · 물약 다음 · 성실볼 앞) · 깜짝 퀘스트 10개(각 3G) · affection_feed_gain 2 · quest_surprise_chance 0.5 (API 명세 v13, D-105 · D-106)
 -- =====================================================================
 
@@ -430,7 +431,12 @@ INSERT INTO config.balance_config (key, value, description) VALUES
  ('quest_weekly_rate_threshold','80',         '주간 퀘스트 "성실도 N% 이상인 날"의 N — 첫 제출 성실도 기준 (v1.12)'),
  ('quest_monthly_target',       '20',         '월간 배지: 그달 퀘스트 완료 N개 — 베타 달성률 90% 넘으면 재검토 (v1.14)'),
  ('quest_monthly_ball_reward',  '1',          '월간 배지 보상 성실볼 개수 — 선물함으로 (v1.14)'),
- ('quest_surprise_chance',      '0.5',        '깜짝 퀘스트 하루 등장 확률 [가정] — 하루 최대 1개 · 주 상한 없음 (v1.16, D-105)');
+ ('quest_surprise_chance',      '0.5',        '깜짝 퀘스트 하루 등장 확률 [가정] — 하루 최대 1개 · 주 상한 없음 (v1.16, D-105)'),
+ ('quest_cond_lonely_days',     '3',          '조건 깜짝 "외로운": 쓰다듬기를 이 일수 이상 못 받은 몬스터 (v1.17, D-107)'),
+ ('quest_cond_partner_quiet_days','3',        '조건 깜짝 "파트너의 한마디": 파트너가 이 일수 이상 말 걸기를 못 받음 (v1.17, D-107)'),
+ ('quest_cond_gold',            '300',        '조건 깜짝 "지갑이 무거워요": 보유 골드가 이 값 이상 (v1.17, D-107)'),
+ ('quest_cond_field_below',     '5',          '조건 깜짝 "빈자리가 쓸쓸해요": 필드 몬스터가 이 수 미만 (v1.17, D-107)'),
+ ('quest_cond_family_size',     '3',          '조건 깜짝 "한 가족 사진": 같은 카테고리 몬스터가 필드에 이 수 이상 (v1.17, D-107)');
 
 -- 퀘스트 (v1.11, 기획 docs/기획/2026-11-12-퀘스트-시스템.md 4-1) — 제목 문구 [가정]
 INSERT INTO quest.quest_def (code, kind, title, target_count, reward_gold, sort_order) VALUES
@@ -454,6 +460,20 @@ INSERT INTO quest.quest_def (code, kind, title, target_count, reward_gold, sort_
  ('SURPRISE_PLAY',       'SURPRISE','놀이 시간',       1, 3, 28),
  ('SURPRISE_DRAG_TWO',   'SURPRISE','번쩍 들어올리기', 2, 3, 29),
  ('SURPRISE_DEX_VIEW',   'SURPRISE','도감 산책',       1, 3, 30);
+
+-- 조건 깜짝 퀘스트 10개 (v1.17, 기획 4-5 · 제안서 docs/제안/2026-12-02-조건깜짝퀘스트.md) — 이름 [가정], 보상은 모두 3G.
+-- 제목의 {name}은 서버가 대상 몬스터 이름으로 바꾼다
+INSERT INTO quest.quest_def (code, kind, title, target_count, reward_gold, sort_order) VALUES
+ ('COND_LONELY',        'CONDITIONAL','외로운 {name}',        1, 3, 31),
+ ('COND_GLOOMY',        'CONDITIONAL','시무룩한 {name}',      1, 3, 32),
+ ('COND_ONE_STEP',      'CONDITIONAL','{name}, 한 걸음만 더', 1, 3, 33),
+ ('COND_HEAVY_WALLET',  'CONDITIONAL','지갑이 무거워요',      1, 3, 34),
+ ('COND_EMPTY_SPOT',    'CONDITIONAL','빈자리가 쓸쓸해요',    1, 3, 35),
+ ('COND_PARTNER_TODAY', 'CONDITIONAL','오늘의 파트너',        1, 3, 36),
+ ('COND_UNKNOWN_SHADOW','CONDITIONAL','미지의 그림자',        1, 3, 37),
+ ('COND_PARTNER_WORD',  'CONDITIONAL','{name}의 한마디',      1, 3, 38),
+ ('COND_FAMILY',        'CONDITIONAL','한 가족 사진',         3, 3, 39),
+ ('COND_UNLOCK',        'CONDITIONAL','새 땅을 열어요',       1, 3, 40);
 
 -- 업적 1차 (v1.15, 기획 4-6 · 제안서 docs/제안/2026-11-29-업적-칭호-1차.md) — 칭호 이름 [가정]
 -- 골드는 체크인 · 도감만 (기획 4-6: 칭호 중심, 큰 마일스톤에만 골드). 도감 마지막 단계 = 전 종(28) — 종을 바꾸면 같이 (verify)

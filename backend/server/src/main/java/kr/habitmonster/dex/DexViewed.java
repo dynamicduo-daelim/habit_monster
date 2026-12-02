@@ -3,8 +3,10 @@ package kr.habitmonster.dex;
 import java.time.LocalDate;
 
 /**
- * 이벤트: 도감 카테고리 상세({@code GET /dex/categories/{code}})를 열었다. GET이지만 기록이 남는 예외다 (말 걸기와 같음, D-87).
- * 같은 트랜잭션에서 동기로 전달된다 (D-85). 받는 곳: 깜짝 퀘스트 {@code SURPRISE_DEX_VIEW}.
+ * 이벤트: 도감 카테고리 상세를 열었다 ({@code GET /dex/categories/{code}}, 요약 {@code GET /dex}는 아님).
+ * 같은 트랜잭션에서 동기로 전달된다 (D-85). 받는 곳: 깜짝 {@code SURPRISE_DEX_VIEW} · 조건 깜짝 {@code COND_UNKNOWN_SHADOW}(그 카테고리일 때).
+ *
+ * @param categoryCode 연 카테고리
  */
-public record DexViewed(long userId, LocalDate businessDate) {
+public record DexViewed(long userId, LocalDate businessDate, String categoryCode) {
 }

@@ -100,7 +100,7 @@ public class DexService {
 	@Transactional
 	public DexCategory category(long userId, String code) {
 		category(code);
-		events.publishEvent(new DexViewed(userId, dates.today()));
+		events.publishEvent(new DexViewed(userId, dates.today(), code));
 		int level = habits.categoryLevels(userId).getOrDefault(code, 0); // 안 연 카테고리는 아무 종도 안 나온다
 		List<DexSpecies> list = monsters.dex(userId, code);
 		List<DexMonster> rows = list.stream().map(s -> switch (s.status()) {
@@ -128,6 +128,7 @@ public class DexService {
 	@Transactional
 	public Unlocked unlock(long userId, String code) {
 		habits.openWithTicket(userId, code);
+		events.publishEvent(new CategoryUnlocked(userId, dates.today(), code)); // 조건 깜짝 (D-107)
 		UnlockedStarter starter = null;
 		if (monsters.starters().containsKey(code)) {
 			int before = monsters.dexCount(userId);

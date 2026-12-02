@@ -1,10 +1,17 @@
 # 습관 몬스터 API 명세
 
-Dec 2, 2026 · @윤서 · v13 (v6 ~ v13 개정분은 Claude가 작성, 윤서 요청 11-02 · 11-25 · 11-26 · 11-29 · 12-02 · 결정 D-62 · D-86 · D-87 · D-88 · D-89 · D-96 · D-102 · D-105 · D-106)
+Dec 2, 2026 · @윤서 · v14 (v6 ~ v14 개정분은 Claude가 작성, 윤서 요청 11-02 · 11-25 · 11-26 · 11-29 · 12-02 · 결정 D-62 · D-86 · D-87 · D-88 · D-89 · D-96 · D-102 · D-105 · D-106 · D-107)
 
-API 목록 문서의 요청을 HTTP 메서드, 경로, 요청·응답 필드로 풀어 쓴 명세입니다. 필드 이름과 값은 schema.sql v1.16 기준이며, 이번 변경으로 DB·시드에 반영해야 할 것은 맨 끝에 모았습니다. 검토 후 보류한 항목은 별도 문서 「API 명세 보류 항목」에 정리했습니다.
+API 목록 문서의 요청을 HTTP 메서드, 경로, 요청·응답 필드로 풀어 쓴 명세입니다. 필드 이름과 값은 schema.sql v1.17 기준이며, 이번 변경으로 DB·시드에 반영해야 할 것은 맨 끝에 모았습니다. 검토 후 보류한 항목은 별도 문서 「API 명세 보류 항목」에 정리했습니다.
 
-## 변경 요약 (v1 → v13)
+## 변경 요약 (v1 → v14)
+
+**v14 (Dec 2, 2026) — 조건 깜짝 퀘스트** (결정 D-107, 기획 `docs/기획/2026-11-12-퀘스트-시스템.md` 4-5, 제안서 `docs/제안/2026-12-02-조건깜짝퀘스트.md`, 퀘스트 7단계)
+- **`GET /quests`의 `surprise`에 `targetMonster` 칸** (10장): 대상 몬스터가 있는 조건 깜짝이면 `{monsterId, name}`, 아니면 `null` (`target`은 이미 목표 횟수라 이름을 `targetMonster`로). 제목에 몬스터 이름이 들어갑니다 (예: "외로운 불토끼"). 새 필드는 이것 하나 — 응답 모양은 v13 그대로
+- **조건 깜짝 10종이 같은 후보 풀에 들어감**: 주사위는 여전히 하루 한 번(50%), 후보 = 지금 할 수 있는 일반 깜짝 + **지금 조건이 맞는 조건 깜짝**. 하루 최대 1개 · 3G · 선물 `QUEST_SURPRISE` · 월간 배지 · 업적에는 안 셈 (D-105와 같음)
+- `GET /monsters/{id}/line`(말 걸기)이 날짜를 기록하고, `PUT /me/partner`가 파트너 이력을 남깁니다. 응답은 그대로 (보이지 않는 기록)
+- 새 엔드포인트 없음 (53개 그대로)
+- DB: 스키마 v1.17(`quest.user_quest`에 `target_user_monster_id` · `target_category_code`, `monster.partner_log`, `monster.talk_log`) · 시드 v1.17(조건 깜짝 10개, 설정 `quest_cond_*` 5개)
 
 **v13 (Dec 2, 2026) — 깜짝 퀘스트 + 쿠키(간식)** (결정 D-105 · D-106, 기획 `docs/기획/2026-11-12-퀘스트-시스템.md` 4-4, 제안서 `docs/제안/2026-12-02-깜짝퀘스트-쿠키.md`, 퀘스트 6단계)
 - **`POST /monsters/{id}/feed`에 `itemCode: "COOKIE"`** (3장): 호감도 +2 (몬스터마다 하루 첫 쿠키만). 응답에 `affectionGain` · `affection` · `affectionTier` 3칸 추가 (물약이면 `null`). 오늘 이미 먹은 몬스터 · 호감도 100이면 **409 `ALREADY_DONE_TODAY`, 쿠키는 쓰이지 않음**. 최종형에게도 줄 수 있음 (물약만 `MAX_LEVEL`)
@@ -1374,9 +1381,11 @@ v13부터 대화 상대가 실제로 바뀌면 깜짝 퀘스트 `SURPRISE_PARTNE
 **오늘의 깜짝 퀘스트 (v13)** — 같은 응답에 `surprise`
 
 ```json
-  "surprise": { "code": "SURPRISE_PET_TWO", "title": "오늘은 둘이서", "progress": 1, "target": 2, "rewardGold": 3, "status": "IN_PROGRESS" }
+  "surprise": { "code": "SURPRISE_PET_TWO", "title": "오늘은 둘이서", "progress": 1, "target": 2, "rewardGold": 3, "status": "IN_PROGRESS", "targetMonster": null }
+  // 조건 깜짝 예 (v14): { "code": "COND_LONELY", "title": "외로운 불토끼", "progress": 0, "target": 1, "rewardGold": 3, "status": "IN_PROGRESS", "targetMonster": { "monsterId": 7, "name": "불토끼" } }
 ```
 
+- (v14) 모든 깜짝 객체에 `"targetMonster"`가 붙습니다. 대상 몬스터가 있는 조건 깜짝이면 `"targetMonster": {"monsterId": 7, "name": "불토끼"}`이고 제목의 이름 자리(`{name}`)가 채워집니다 (예: `"title": "외로운 불토끼"`). 대상이 없는 퀘스트(일반 깜짝 · 몬스터 대상이 아닌 조건 깜짝)는 `"targetMonster": null`. 목표 횟수 `target`(숫자)과 이름이 겹치지 않게 `targetMonster`입니다.
 - 오늘 깜짝이 없으면 `"surprise": null`입니다 (놓친 날 · 안 나온 날을 표시하지 않음 — 기획 원칙 "실패 비처벌"). `quest_enabled` false여도 `null`.
 - `status`는 `IN_PROGRESS` · `DONE`만 (잠금 없음 — 지금 할 수 없는 후보는 처음부터 고르지 않습니다).
 - **언제 나오나 (D-105)**: 그날 일일 퀘스트를 처음 만드는 순간 **한 번** 굴려서 정합니다 — 확률 `quest_surprise_chance`(0.5, 하루 최대 1개, **주 상한 없음**). 정해지면 그날 줄로 저장되어, 다시 조회해도 · 하루 중간에 조건이 바뀌어도 같습니다. 00시가 지나면 사라지고 놓쳐도 기록 · 표시가 없습니다.
@@ -1396,6 +1405,26 @@ v13부터 대화 상대가 실제로 바뀌면 깜짝 퀘스트 `SURPRISE_PARTNE
 | `SURPRISE_DEX_VIEW` | 도감 산책 | 1 | 도감 카테고리 상세 열기 (`GET /dex/categories/{code}`) | 없음 |
 
 - 이름 · 보상(전부 **3G**)은 시드(`quest.quest_def`, kind `SURPRISE`)에 있고 이름은 `[가정]`입니다.
+
+**조건 깜짝 퀘스트 10종 (v14, D-107)** — 일반 깜짝과 **같은 후보 풀**에 들어갑니다. 주사위는 한 번(`quest_surprise_chance` 0.5)이고 `floor(r ÷ 확률 × 후보 수)`로 고르는 식도 그대로입니다. 후보 순서는 일반 10개(`sort_order` 21~30) 다음에 조건 깜짝(31~40)이라, 조건이 많이 맞는 사용자는 조건 깜짝이 더 자주 나옵니다. 판정은 그날 **줄을 만드는 순간의 상태**로 한 번만 하고 저장하며, 그 뒤에 조건이 바뀌어도 그대로입니다. 대상 몬스터가 여럿 맞으면 아래 기준으로 하나를 고르고, 같으면 id가 작은 쪽입니다.
+
+| 코드 | 이름 | 등장 조건 | 해야 할 일 (목표) | 대상 · 고르는 기준 |
+| --- | --- | --- | --- | --- |
+| `COND_LONELY` | 외로운 {이름} | 쓰다듬기를 **3일 이상** 못 받은 몬스터가 있음 (`affection_action` PET 날짜, 한 번도 없으면 `acquired_at`) | 그 몬스터 쓰다듬기 (1) | 가장 오래 못 받은 몬스터 |
+| `COND_GLOOMY` | 시무룩한 {이름} | 호감도 단계 `LOW`(30 미만)인 몬스터가 있음 | 그 몬스터에게 **쿠키** 1번 (1) | 호감도가 가장 낮은 몬스터 |
+| `COND_ONE_STEP` | {이름}, 한 걸음만 더 | 진화까지 **1레벨 남은** 몬스터(Lv.9 · 19)가 있음 | 그 몬스터에게 물약 먹이기 (1) | 레벨이 가장 높은 몬스터 |
+| `COND_HEAVY_WALLET` | 지갑이 무거워요 | 보유 골드 **300G 이상** | 물약 1개 사기 (1) — `POTION_S` · `POTION_M` · `POTION_L` | 없음 |
+| `COND_EMPTY_SPOT` | 빈자리가 쓸쓸해요 | 필드 몬스터가 **5마리 미만** + 가방에 몬스터가 있음 | 가방 몬스터를 필드로 꺼내기 (1) | 없음 |
+| `COND_PARTNER_TODAY` | 오늘의 파트너 | 몬스터 **3마리 이상** + 파트너가 된 적 없는 몬스터가 있음 | 파트너가 된 적 없는 몬스터를 파트너로 지정 (1) | 없음 |
+| `COND_UNKNOWN_SHADOW` | 미지의 그림자 | 연 카테고리에 **아직 못 만난 종**이 있음 | 그 카테고리 상세 열기 (1) — `GET /dex/categories/{code}` | 카테고리 (못 만난 종이 가장 많은 쪽) |
+| `COND_PARTNER_WORD` | {이름}의 한마디 | 파트너가 **3일 이상** 말 걸기를 못 받음 (`talk_log`, 기록이 없으면 `acquired_at`) | 파트너에게 말 걸기 (1) | 지금의 파트너 |
+| `COND_FAMILY` | 한 가족 사진 | 같은 카테고리 몬스터가 **필드에 3마리 이상** | 그 카테고리 몬스터 **서로 다른 3마리** 쓰다듬기 (3, 오늘 쓰다듬기 기록에서 셈) | 카테고리 (필드에 가장 많은 쪽) |
+| `COND_UNLOCK` | 새 땅을 열어요 | 안 쓴 해금권이 **1장 이상** | 새 카테고리 열기 (1) — `POST /categories/{code}/unlock` | 없음 |
+
+- 임계값(3일 · 300G · 5마리 · 3마리)은 설정 `quest_cond_*` 5개입니다 — 베타에서 조정합니다. 조건에 안 맞는 날은 그 후보를 뺄 뿐이며, 못 한 것을 벌하는 문구는 쓰지 않습니다.
+- 대상 지정 퀘스트는 **그 몬스터(또는 카테고리)에게 한 것만** 셉니다. 다른 몬스터에게 한 쓰다듬기 · 쿠키 · 물약은 일일 퀘스트 등 원래 효과만 있고 이 퀘스트는 오르지 않습니다.
+- 기획서 4-5의 12종 중 「위로의 쓰다듬기」(오늘 탐색 꽝 2번)는 뺐습니다 — 조건을 아침 판정 때 알 수 없어서(D-107). 「번쩍 들어올리기」는 일반 깜짝 `SURPRISE_DRAG_TWO`(필드 2마리 이상)와 같아 새로 만들지 않았습니다.
+- 이벤트: `MonsterFed`(쿠키 · 물약 구분) · `MonsterMoved`(도착지) · `PartnerSet`(처음 파트너가 된 몬스터인지) · `DexViewed`(카테고리) · `MonsterTalked` · `AffectionGiven` · 새 `CategoryUnlocked`로 진행합니다.
 - 목표에 닿는 순간 **선물함에 3G 선물**이 생깁니다 (`source: "QUEST_SURPRISE"`, 제목 = 퀘스트 이름, 받을 때 원장 `QUEST_SURPRISE`).
 - **세지 않는 곳 (D-105)**: 월간 배지(그달 20개)와 업적 `QUEST_DONE`에는 깜짝 완료를 넣지 않습니다. 완벽한 하루 · 한 주도 일일 · 주간만 봅니다.
 
@@ -1575,6 +1604,12 @@ v13부터 대화 상대가 실제로 바뀌면 깜짝 퀘스트 `SURPRISE_PARTNE
 | 429 | `AI_RATE_LIMITED` | 하루 AI 해석 호출 한도 초과 (v6) |
 
 ## DB·시드에 반영할 것
+
+**v14 → 스키마 · 시드 v1.17 (반영함, 12-02)**
+- [x] `quest.user_quest`에 `target_user_monster_id` · `target_category_code` (둘 다 NULL 가능, 다른 스키마 FK 없음)
+- [x] `monster.partner_log`(몬스터당 한 줄 — 파트너가 된 적 있는 몬스터) · `monster.talk_log`(몬스터 · 날짜당 한 줄 — 말 걸기 날짜). 둘 다 `monster.user_monster` FK
+- [x] 시드: 조건 깜짝 퀘스트 10개 (kind `CONDITIONAL`, 각 3G, `sort_order` 31~40, 제목의 `{name}`은 서버가 채움) · 설정 `quest_cond_lonely_days` 3 · `quest_cond_partner_quiet_days` 3 · `quest_cond_gold` 300 · `quest_cond_field_below` 5 · `quest_cond_family_size` 3
+- 이미 만든 DB는 `backend/db/migrate-v1.17.sql`을 한 번 실행 (기존 데이터는 바꾸지 않고, 지금 파트너인 몬스터만 `partner_log`에 한 줄씩 넣음)
 
 **v13 → 스키마 · 시드 v1.16 (반영함, 12-02)**
 - [x] `shop.item_effect`에 `AFFECTION` · `shop.shop_item`에 `COOKIE`(10G, 효과 `AFFECTION` 2, 순서 = 물약 다음 · 성실볼 앞 — 성실볼 순서는 4 → 5)

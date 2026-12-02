@@ -51,6 +51,11 @@
 --   * 쿠키(간식): shop.item_effect AFFECTION · shop.shop_item COOKIE는 시드, monster.affection_action.action_type에 FEED (몬스터마다 하루 1회 — 기존 기본 키)
 --   * quest.user_quest_target 새로: 깜짝 퀘스트가 "서로 다른 몬스터"를 센 몬스터만 적는 표 (다른 스키마 FK 없음)
 --   * 원장 사유 · 선물 출처 QUEST_SURPRISE (깜짝 골드는 선물함으로, D-89). 깜짝 퀘스트 자체는 user_quest 줄 (quest_def kind SURPRISE는 v1.11부터 허용)
+-- v1.17 2026-12-02 (API 명세 v14 — 조건 깜짝 퀘스트, 결정 D-107, 제안서 docs/제안/2026-12-02-조건깜짝퀘스트.md)
+--   * quest.user_quest에 대상 칸 2개 target_user_monster_id · target_category_code (NULL 가능, 다른 스키마 FK 없음) — "외로운 ○○"처럼 그 몬스터에게 해야 센다
+--   * monster.partner_log 새로: 파트너가 된 적 있는 몬스터 (한 번이라도 되면 한 줄, 지우지 않음) — "오늘의 파트너" 판정
+--   * monster.talk_log 새로: 몬스터별 말 걸기 날짜 (하루 한 줄) — "파트너의 한마디" · "소원해진" 판정
+--   * 조건 깜짝 quest_def 10개 + 임계값 설정 5개는 시드. quest_def kind CONDITIONAL은 v1.11부터 허용
 -- 설계 문서: 04_논리물리모델.md (v1.7 반영 전)
 -- MVP 밖 구성요소(결제, 수치 변경 이력, AI 기억·호출 로그)는 schema_later.sql (이 파일 다음에 적용)
 --
@@ -818,6 +823,20 @@ CREATE TABLE monster.affection_action (
   PRIMARY KEY (user_monster_id, action_date, action_type)    -- 하루 1회 (BR-59)
 );
 
+-- 파트너가 된 적 있는 몬스터 (v1.17): "안 써 본 몬스터를 파트너로"(조건 깜짝 COND_PARTNER_TODAY) 판정.
+-- 줄은 처음 파트너가 되는 순간 한 번만 넣고 지우지 않는다 (되돌려도 "써 본" 몬스터). 이관 때 지금 파트너는 한 줄씩 넣는다
+CREATE TABLE monster.partner_log (
+  user_monster_id   BIGINT       PRIMARY KEY REFERENCES monster.user_monster(id),
+  first_partner_at  TIMESTAMPTZ  NOT NULL DEFAULT now()
+);
+
+-- 몬스터별 말 걸기 날짜 (v1.17): "파트너가 3일 말 걸기를 못 받음" 판정. 하루 한 줄 — 기록이 없으면 서버는 acquired_at을 기준으로 삼는다
+CREATE TABLE monster.talk_log (
+  user_monster_id  BIGINT  NOT NULL REFERENCES monster.user_monster(id),
+  talk_date        DATE    NOT NULL,
+  PRIMARY KEY (user_monster_id, talk_date)
+);
+
 -- =====================================================================
 -- config (밸런스 상수) — 쓰기: 마이그레이션(시드) / 읽기: 전 모듈(앱 캐시)
 --  v1.2: 변경 이력 테이블·트리거·관리자 역할은 schema_later.sql
@@ -962,6 +981,10 @@ CREATE TABLE quest.user_quest (
   status        TEXT         NOT NULL DEFAULT 'IN_PROGRESS' CHECK (status IN ('IN_PROGRESS','DONE')),
   created_at    TIMESTAMPTZ  NOT NULL DEFAULT now(),
   completed_at  TIMESTAMPTZ  NULL,
+  -- 대상 지정 퀘스트 (v1.17, 조건 깜짝): 그 몬스터 · 그 카테고리에 한 일만 센다. 일반 퀘스트는 둘 다 NULL.
+  -- monster 스키마 id라 FK는 없다 (모듈 = 스키마 — 원칙 1, verify S-1 쌍 수 그대로)
+  target_user_monster_id  BIGINT      NULL,
+  target_category_code    TEXT        NULL,
   CONSTRAINT uq_user_quest UNIQUE (user_id, period_start, quest_code),
   CONSTRAINT ck_user_quest_done     CHECK ((status = 'DONE') = (completed_at IS NOT NULL)),
   CONSTRAINT ck_user_quest_progress CHECK (progress <= target)

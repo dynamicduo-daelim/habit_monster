@@ -5,6 +5,7 @@ import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.time.YearMonth;
 import java.time.ZoneId;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.function.IntSupplier;
@@ -18,6 +19,7 @@ import kr.habitmonster.gift.GiftSource;
 import kr.habitmonster.habit.HabitService;
 import kr.habitmonster.habit.HabitService.PeriodRecord;
 import kr.habitmonster.monster.Dice;
+import kr.habitmonster.quest.ConditionalQuests.Candidate;
 import kr.habitmonster.monster.MonsterService;
 import kr.habitmonster.quest.QuestRepository.Advanced;
 import kr.habitmonster.quest.QuestRepository.MonthRow;
@@ -82,13 +84,25 @@ public class QuestService {
 			@JsonInclude(JsonInclude.Include.NON_NULL) String lockReason) {
 	}
 
+	/** 오늘의 깜짝 퀘스트에 붙은 대상 몬스터 (조건 깜짝, v14 — 제목의 이름과 같은 몬스터). */
+	public record TargetMonster(long monsterId, String name) {
+	}
+
+	/**
+	 * 오늘의 깜짝 · 조건 깜짝 한 칸 (v13 · v14). {@code QuestView}와 같은 칸에 대상 몬스터({@code targetMonster})가 더해진다 —
+	 * 대상이 없는 퀘스트는 null (JSON에도 {@code null}로 나간다). {@code target}은 목표 횟수라 이름이 겹치지 않게 {@code targetMonster}.
+	 */
+	public record SurpriseView(String code, String title, int progress, int target, int rewardGold, String status,
+			TargetMonster targetMonster) {
+	}
+
 	/** 이번 달 진행 (v11). {@code completed}는 목표를 넘어도 계속 센다. */
 	public record Monthly(LocalDate monthStart, int completed, int target, boolean badgeEarned) {
 	}
 
 	/** {@code GET /quests}. 꺼져 있으면 {@code monthly} · {@code surprise}는 null. 오늘 깜짝이 없어도 {@code surprise}는 null (v13). */
 	public record Quests(LocalDate businessDate, boolean enabled, List<QuestView> daily, LocalDate weekStart,
-			List<QuestView> weekly, Monthly monthly, QuestView surprise) {
+			List<QuestView> weekly, Monthly monthly, SurpriseView surprise) {
 	}
 
 	/** 배지 보관함의 한 칸 — {@code month}는 "2026-11". */
@@ -108,13 +122,14 @@ public class QuestService {
 	private final AchievementService achievements;
 	private final HabitService habits;
 	private final MonsterService monsters;
+	private final ConditionalQuests conditions;
 	private final Dice dice;
 	private final BalanceConfig config;
 	private final BusinessDates dates;
 
 	QuestService(QuestRepository quests, WalletService wallet, GiftService gifts, QuestLocks locks,
-			AchievementService achievements, HabitService habits, MonsterService monsters, Dice dice, BalanceConfig config,
-			BusinessDates dates) {
+			AchievementService achievements, HabitService habits, MonsterService monsters, ConditionalQuests conditions,
+			Dice dice, BalanceConfig config, BusinessDates dates) {
 		this.quests = quests;
 		this.wallet = wallet;
 		this.gifts = gifts;
@@ -122,6 +137,7 @@ public class QuestService {
 		this.achievements = achievements;
 		this.habits = habits;
 		this.monsters = monsters;
+		this.conditions = conditions;
 		this.dice = dice;
 		this.config = config;
 		this.dates = dates;
@@ -139,7 +155,7 @@ public class QuestService {
 		ensureDaily(userId, today);
 		syncWeekly(userId, today, week);
 		return new Quests(today, true, views(userId, today, DAILY), week, views(userId, week, WEEKLY),
-				monthly(userId), views(userId, today, SURPRISE).stream().findFirst().orElse(null));
+				monthly(userId), surpriseView(userId, today));
 	}
 
 	/**
@@ -165,12 +181,15 @@ public class QuestService {
 		if (r >= chance) {
 			return;
 		}
-		List<String> candidates = quests.surpriseCodes().stream().filter(code -> possible(userId, today, code)).toList();
-		if (candidates.isEmpty()) {
+		// 한 풀 (D-107): 지금 할 수 있는 일반 깜짝 + 지금 조건이 맞는 조건 깜짝 — 일반 먼저, 조건은 sort_order 순
+		List<Candidate> pool = new ArrayList<>();
+		quests.surpriseCodes().stream().filter(code -> possible(userId, today, code)).forEach(c -> pool.add(Candidate.plain(c)));
+		pool.addAll(conditions.eligible(userId, today));
+		if (pool.isEmpty()) {
 			return;
 		}
-		int index = Math.min(candidates.size() - 1, (int) (r / chance * candidates.size()));
-		quests.createOne(userId, today, candidates.get(index));
+		Candidate pick = pool.get(Math.min(pool.size() - 1, (int) (r / chance * pool.size())));
+		quests.createOne(userId, today, pick.code(), pick.monsterId(), pick.category());
 	}
 
 	/** 지금 이 깜짝 퀘스트를 할 수 있나 (등장 조건, 명세 v13 10장 표). */
@@ -264,6 +283,33 @@ public class QuestService {
 	}
 
 	/**
+	 * 대상 지정 조건 깜짝 진행 +1 — 그 몬스터({@code monsterId}) · 그 카테고리({@code category})에 한 것만 센다 (D-107).
+	 * 둘 중 안 쓰는 쪽은 null. 오늘 그 퀘스트가 안 나왔거나 대상이 다르면 아무것도 안 한다.
+	 */
+	void progressTargeted(long userId, LocalDate day, String questCode, Long monsterId, String category) {
+		LocalDate today = dates.today();
+		if (!config.questEnabled() || !today.equals(day)) {
+			return;
+		}
+		wallet.lock(userId); // D-87
+		ensureDaily(userId, today);
+		quests.advanceOn(userId, today, questCode, monsterId, category).ifPresent(a -> completeIfReached(userId, a, SURPRISE));
+	}
+
+	/** "한 가족 사진": 대상 카테고리 몬스터 중 오늘 쓰다듬기를 받은 서로 다른 몬스터 수로 진행을 맞춘다 (기록에서 다시 셈). */
+	void raiseFamily(long userId, LocalDate day) {
+		LocalDate today = dates.today();
+		if (!config.questEnabled() || !today.equals(day)) {
+			return;
+		}
+		wallet.lock(userId); // D-87
+		ensureDaily(userId, today);
+		quests.openCategory(userId, today, ConditionalQuests.FAMILY).ifPresent(cat ->
+			quests.raise(userId, today, ConditionalQuests.FAMILY, monsters.petCountInCategory(userId, today, cat))
+				.ifPresent(a -> completeIfReached(userId, a, SURPRISE)));
+	}
+
+	/**
 	 * "서로 다른 몬스터 N마리" 깜짝 퀘스트 — 진행을 +1이 아니라 {@code value}(그날 기록에서 센 몬스터 수)로 맞춘다.
 	 * 오늘 그 퀘스트가 안 나왔으면 값을 세지도 않는다 ({@code value}는 그때만 계산).
 	 */
@@ -336,7 +382,8 @@ public class QuestService {
 			return;
 		}
 		quests.complete(a.id()).ifPresent(c -> {
-			gifts.send(userId, SOURCE.get(kind), String.valueOf(a.id()), c.title(), c.rewardGold(), null, 0);
+			gifts.send(userId, SOURCE.get(kind), String.valueOf(a.id()), nameIn(userId, c.title(), c.targetUserMonsterId()),
+					c.rewardGold(), null, 0);
 			if (SURPRISE.equals(kind)) {
 				return; // 월간 배지 · 업적(퀘스트 누적)에는 깜짝을 세지 않는다 (D-105)
 			}
@@ -344,6 +391,26 @@ public class QuestService {
 			achievements.judge(userId, AchievementService.QUEST_DONE,
 					DAILY.equals(kind) ? AchievementService.PERFECT_DAY : AchievementService.PERFECT_WEEK); // D-102
 		});
+	}
+
+	/** 오늘의 깜짝 · 조건 깜짝 한 칸 (없으면 null). 제목의 {@code {name}}은 대상 몬스터 이름으로 채운다. */
+	private SurpriseView surpriseView(long userId, LocalDate today) {
+		return quests.surpriseRows(userId, today).stream().findFirst().map(q -> {
+			TargetMonster target = q.targetUserMonsterId() == null ? null
+					: monsters.speciesName(userId, q.targetUserMonsterId())
+						.map(n -> new TargetMonster(q.targetUserMonsterId(), n)).orElse(null);
+			return new SurpriseView(q.questCode(), nameIn(userId, q.title(), q.targetUserMonsterId()), q.progress(), q.target(),
+					q.rewardGold(), q.status(), target);
+		}).orElse(null);
+	}
+
+	/** 제목의 {@code {name}}을 대상 몬스터 이름으로 (대상이 없으면 그 자리를 비운다). */
+	private String nameIn(long userId, String title, Long monsterId) {
+		if (!title.contains("{name}")) {
+			return title;
+		}
+		String name = monsterId == null ? "" : monsters.speciesName(userId, monsterId).orElse("");
+		return title.replace("{name}", name);
 	}
 
 	private List<QuestView> views(long userId, LocalDate period, String kind) {

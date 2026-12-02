@@ -138,6 +138,12 @@ public class ShopService {
 		return shop.activeItem(itemCode).filter(i -> i.effectType().equals("MONSTER_EXP")).map(ItemRow::effectValue);
 	}
 
+	/** 경험치 물약 코드인가 (조건 깜짝 "지갑이 무거워요" — 물약이면 어느 것이든). */
+	@Transactional(readOnly = true)
+	public boolean isPotion(String itemCode) {
+		return potionExp(itemCode).isPresent();
+	}
+
 	// ---------- 구매 (3-5) ----------
 	public record PurchaseRequest(String itemCode, Integer quantity) {
 	}

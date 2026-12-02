@@ -40,7 +40,8 @@ public class BalanceConfig {
 		"timer_max_minutes", "self_report_max_score", "exp_coef_ratio", "exp_coef_range", "exp_coef_binary",
 		"exp_coef_verified", "ai_daily_call_limit", "ai_min_confidence",
 		"quest_enabled", "quest_weekly_rate_threshold", "quest_monthly_target", "quest_monthly_ball_reward",
-		"quest_surprise_chance");
+		"quest_surprise_chance", "quest_cond_lonely_days", "quest_cond_partner_quiet_days", "quest_cond_gold",
+		"quest_cond_field_below", "quest_cond_family_size");
 
 	/**
 	 * 시드에 있지만 이 클래스가 읽지 않는 키 — 다른 곳에서 정하거나(업무 날짜는 {@code application.properties}),
@@ -169,6 +170,16 @@ public class BalanceConfig {
 	public int questMonthlyBallReward() { return integer("quest_monthly_ball_reward"); }
 	/** 깜짝 퀘스트 하루 등장 확률 — 하루 최대 1개, 주 상한 없음 (v1.16, D-105). */
 	public double questSurpriseChance() { return values.get("quest_surprise_chance").asDouble(); }
+	/** 조건 깜짝 임계값 (v1.17, D-107): 쓰다듬기를 이 일수 이상 못 받은 몬스터 → "외로운". */
+	public int questCondLonelyDays() { return integer("quest_cond_lonely_days"); }
+	/** 파트너가 이 일수 이상 말 걸기를 못 받음 → "파트너의 한마디". */
+	public int questCondPartnerQuietDays() { return integer("quest_cond_partner_quiet_days"); }
+	/** 보유 골드가 이 값 이상 → "지갑이 무거워요". */
+	public int questCondGold() { return integer("quest_cond_gold"); }
+	/** 필드 몬스터가 이 수 미만 → "빈자리가 쓸쓸해요". */
+	public int questCondFieldBelow() { return integer("quest_cond_field_below"); }
+	/** 같은 카테고리 몬스터가 필드에 이 수 이상 → "한 가족 사진". */
+	public int questCondFamilySize() { return integer("quest_cond_family_size"); }
 
 	/** 진화 단계: 0 기본 · 1 1차 · 2 최종 = 넘은 진화 레벨 수. */
 	public int stageOf(int level) {
