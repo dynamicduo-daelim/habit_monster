@@ -18,7 +18,7 @@ void main() {
     expect(find.text('연속 출석'), findsOneWidget);
     expect(find.textContaining('최장 기록'), findsOneWidget);
     expect(find.text('성실도 그래프 · 최근 7일'), findsOneWidget);
-    expect(find.text('오늘'), findsNWidgets(2)); // 그래프 막대 + 아래 '오늘' 탭 (11-26)
+    expect(find.text('오늘'), findsOneWidget); // 그래프 막대 (아래 탭은 11-27부터 '홈')
     expect(find.text('81'), findsOneWidget); // 샘플 값
     expect(find.text('카테고리별 레벨'), findsOneWidget);
     expect(find.text('미등록'), findsWidgets);

@@ -72,10 +72,10 @@ class MainShellState extends State<MainShell> {
   bool _toastCoin = false;
   Timer? _toastTimer;
 
-  static const _tabs = ['오늘', '챗봇', '필드', '도감', '통계'];
+  static const _tabs = ['홈', '챗봇', '필드', '도감', '통계'];
 
   /// 탭 순서 → `PixelIcons.nav`(시안 순서: 홈 · 챗봇 · 통계 · 도감 · 목표)의 아이콘 번호. 습관 탭은 목표 탭의 체크리스트 아이콘을 물려받았다.
-  static const _tabIcons = [4, 1, 0, 3, 2]; // 오늘 = 체크리스트, 필드 = 집 아이콘
+  static const _tabIcons = [0, 1, 5, 3, 2]; // 홈 = 집, 필드 = 새싹 (11-27 홈 개편)
 
   /// 탭 안에서 잠깐 바꾸는 곡 (홈의 상점 → 상점 곡, 챗봇의 탐색 → 탐색 곡).
   final Map<int, BgmTrack> _musicOverrides = {};
@@ -145,8 +145,8 @@ class MainShellState extends State<MainShell> {
         ),
         TutorialStep(
           targets: [_tabKeys[MainShell.todayTab]],
-          title: '오늘 탭',
-          body: '앱을 열면 가장 먼저 보이는 곳이에요. 오늘 할 습관과 성실도, 루틴몬 한 마리의 응원이 있어요.',
+          title: '홈 화면',
+          body: '앱을 열면 가장 먼저 보이는 곳이에요. 오늘 할 습관과 성실도, 루틴몬 한 마리의 응원이 있어요. 말풍선을 누르면 챗봇으로 가요.',
         ),
         TutorialStep(
           targets: [_tabKeys[MainShell.chatTab]],
@@ -320,12 +320,14 @@ class MainShellState extends State<MainShell> {
     // 챗봇에서 자판이 올라오면 상단 바를 숨겨 대화가 보이게 한다 (11-12).
     final keyboardOpen = MediaQuery.viewInsetsOf(context).bottom > 0;
     final hideTopBar = _topBarHidden.contains(_tab) || (_tab == MainShell.chatTab && keyboardOpen);
+    // 홈(시안 C2, 12-02): 어두운 띠 없이 필드 장면 위에 날짜 · 골드 · 성실볼이 뜬다
+    final overlayTop = !hideTopBar && _tab == MainShell.todayTab;
     return Scaffold(
       body: SafeArea(
         bottom: false,
         child: Column(
           children: [
-            if (!hideTopBar) _TopBar(walletKey: _walletKey),
+            if (!hideTopBar && !overlayTop) _TopBar(walletKey: _walletKey),
             Expanded(
               child: Stack(
                 children: [
@@ -348,11 +350,13 @@ class MainShellState extends State<MainShell> {
                       ],
                     ),
                   ),
+                  if (overlayTop)
+                    Positioned(left: 0, right: 0, top: 0, child: _TopBar(walletKey: _walletKey, overlay: true)),
                   if (_toastText != null)
                     Positioned(
                       left: 0,
                       right: 0,
-                      top: 14,
+                      top: overlayTop ? 72 : 14, // 홈은 떠 있는 칩 아래로
                       child: IgnorePointer(child: Center(child: PixelToast(text: _toastText!, coin: _toastCoin))),
                     ),
                 ],
@@ -380,42 +384,56 @@ class MainShellState extends State<MainShell> {
                     child: GestureDetector(
                       behavior: HitTestBehavior.opaque,
                       onTap: () => _tabOpen(i) ? goTab(i) : toast(_tabFeature[i]!.lockHint),
-                      child: Opacity(
-                        opacity: _tabOpen(i) ? 1 : 0.4,
-                        child: Container(
-                          key: _tabKeys[i],
-                          height: 54,
-                          margin: const EdgeInsets.symmetric(horizontal: 2),
-                          decoration: BoxDecoration(
-                            color: _tab == i ? AppColors.purpleDeep : Colors.transparent,
-                            borderRadius: BorderRadius.circular(10),
-                          ),
-                          child: Column(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              Stack(
-                                clipBehavior: Clip.none,
-                                children: [
-                                  PixelIcon(
+                      // 잠긴 칸: 아이콘 · 글자만 60%로 흐리게, 자물쇠 배지는 또렷하게 (11-27 — 어두운 바탕에서 안 보였음)
+                      child: Container(
+                        key: _tabKeys[i],
+                        height: 54,
+                        margin: const EdgeInsets.symmetric(horizontal: 2),
+                        decoration: BoxDecoration(
+                          color: _tab == i ? AppColors.purpleDeep : Colors.transparent,
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        child: Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            Stack(
+                              clipBehavior: Clip.none,
+                              children: [
+                                Opacity(
+                                  opacity: _tabOpen(i) ? 1 : 0.6,
+                                  child: PixelIcon(
                                     layers: [PixelLayer(PixelIcons.nav[_tabIcons[i]], _tab == i ? AppColors.gold : AppColors.textMuted)],
                                     size: 20,
                                   ),
-                                  if (!_tabOpen(i))
-                                    const Positioned(
-                                      right: -8,
-                                      bottom: -4,
-                                      child: Icon(Icons.lock_rounded, size: 12, color: AppColors.textMuted),
+                                ),
+                                if (!_tabOpen(i))
+                                  Positioned(
+                                    right: -10,
+                                    bottom: -6,
+                                    child: Container(
+                                      width: 16,
+                                      height: 16,
+                                      alignment: Alignment.center,
+                                      decoration: BoxDecoration(
+                                        color: AppColors.cream,
+                                        shape: BoxShape.circle,
+                                        border: Border.all(color: AppColors.purple, width: 1.5),
+                                      ),
+                                      child: const Icon(Icons.lock_rounded, size: 10, color: AppColors.purpleDeep),
                                     ),
-                                ],
-                              ),
-                              const SizedBox(height: 4),
-                              Text(_tabs[i],
+                                  ),
+                              ],
+                            ),
+                            const SizedBox(height: 4),
+                            Opacity(
+                              opacity: _tabOpen(i) ? 1 : 0.6,
+                              child: Text(_tabs[i],
                                   style: TextStyle(
                                       fontSize: 11.5,
                                       fontWeight: _tab == i ? FontWeight.w700 : FontWeight.w400,
                                       color: _tab == i ? AppColors.gold : AppColors.textMuted)),
-                            ],
-                          ),
+                            ),
+                          ],
                         ),
                       ),
                     ),
@@ -430,10 +448,13 @@ class MainShellState extends State<MainShell> {
 }
 
 class _TopBar extends StatelessWidget {
-  const _TopBar({this.walletKey});
+  const _TopBar({this.walletKey, this.overlay = false});
 
   /// 골드 · 성실볼 묶음 (튜토리얼이 가리킨다).
   final GlobalKey? walletKey;
+
+  /// 홈(시안 C2): 어두운 띠 없이 필드 장면 위에 칩으로 뜬다 — 날짜는 반투명 남색 칩, 설정은 동그라미 (12-02).
+  final bool overlay;
 
   static const _weekdays = ['월요일', '화요일', '수요일', '목요일', '금요일', '토요일', '일요일'];
 
@@ -443,19 +464,9 @@ class _TopBar extends StatelessWidget {
   Widget build(BuildContext context) {
     final s = GameScope.of(context);
     final now = DateTime.now();
-    return Container(
-      padding: const EdgeInsets.fromLTRB(12, 10, 12, 9),
-      decoration: const BoxDecoration(
-        color: AppColors.nightDeep,
-        border: Border(bottom: BorderSide(color: AppColors.nightLine, width: 3)),
-      ),
-      child: Column(
-        children: [
-          Row(
-            children: [
-              Expanded(
-                child: Column(
+    final date = Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
                   children: [
                     Text('DAY ${s.dayCount} · ${_weekdays[now.weekday - 1]}',
                         maxLines: 1,
@@ -467,7 +478,33 @@ class _TopBar extends StatelessWidget {
                           Shadow(color: AppColors.ink, offset: Offset(0, 2)),
                         ])),
                   ],
-                ),
+                );
+    return Container(
+      padding: overlay ? const EdgeInsets.fromLTRB(14, 12, 12, 0) : const EdgeInsets.fromLTRB(12, 10, 12, 9),
+      decoration: overlay
+          ? null
+          : const BoxDecoration(
+              color: AppColors.nightDeep,
+              border: Border(bottom: BorderSide(color: AppColors.nightLine, width: 3)),
+            ),
+      child: Column(
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: overlay
+                    ? Align(
+                        alignment: Alignment.centerLeft,
+                        child: Container(
+                          padding: const EdgeInsets.fromLTRB(12, 6, 14, 6),
+                          decoration: BoxDecoration(
+                            color: AppColors.nightDeep.withValues(alpha: 0.78),
+                            borderRadius: BorderRadius.circular(16),
+                          ),
+                          child: date,
+                        ),
+                      )
+                    : date,
               ),
               Row(
                 key: walletKey,
@@ -489,7 +526,13 @@ class _TopBar extends StatelessWidget {
                 ],
               ),
               const SizedBox(width: 4),
-              const _SettingsButton(),
+              overlay
+                  ? Container(
+                      decoration: BoxDecoration(color: AppColors.nightDeep.withValues(alpha: 0.78), shape: BoxShape.circle),
+                      padding: const EdgeInsets.all(6),
+                      child: const _SettingsButton(),
+                    )
+                  : const _SettingsButton(),
             ],
           ),
         ],

@@ -47,7 +47,7 @@ void main() {
     expect(find.text('모아루틴에 온 걸 환영해요!'), findsOneWidget);
     expect(find.text('1 / 8'), findsOneWidget);
 
-    for (final title in ['나의 필드', '오늘 탭', '챗봇에서 습관 체크', '골드와 성실볼', '상점 · 가방 · 출석 · 습관', '필드와 도감']) {
+    for (final title in ['나의 필드', '홈 화면', '챗봇에서 습관 체크', '골드와 성실볼', '상점 · 가방 · 출석 · 습관', '필드와 도감']) {
       await tapAndWait(tester, find.text('다음 ▶'));
       expect(find.text(title), findsOneWidget);
     }
@@ -65,20 +65,32 @@ void main() {
     expect(find.text('모아루틴에 온 걸 환영해요!'), findsNothing);
   });
 
-  testWidgets('아래 탭 순서: 오늘 · 챗봇 · 필드 · 도감 · 통계, 앱을 열면 오늘 탭 (11-26, D-99)', (tester) async {
+  testWidgets('아래 탭 순서: 홈 · 챗봇 · 필드 · 도감 · 통계, 앱을 열면 홈 (11-26 D-99, 이름 11-27)', (tester) async {
     tester.view.physicalSize = const Size(390, 844);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     await tester.pumpWidget(withGame(GameState.sample(), const MaterialApp(home: MainShell())));
     await tester.pump();
-    final xs = [for (final t in ['오늘', '챗봇', '필드', '도감', '통계']) tester.getCenter(find.text(t).last).dx];
+    final xs = [for (final t in ['홈', '챗봇', '필드', '도감', '통계']) tester.getCenter(find.text(t).last).dx];
     expect(xs, orderedEquals([...xs]..sort()));
-    // 첫 화면 = 오늘: 루틴몬 1마리 말풍선 + 습관 리스트
+    // 첫 화면 = 홈: 루틴몬 1마리 만화 말풍선 + 흰 판(성실도 · 습관 리스트), 체크받기 카드는 없음 (11-27)
     expect(find.text('오늘의 습관'), findsOneWidget);
     expect(find.text('아침 러닝'), findsOneWidget);
-    expect(find.textContaining('나한테 알려 줘!'), findsOneWidget);
+    expect(find.text('눌러서 알려 주기 ▸'), findsOneWidget);
+    expect(find.text('오늘 습관 체크받기'), findsNothing);
     await tapAndWait(tester, find.text('필드'));
     expect(find.bySemanticsLabel('상점'), findsOneWidget); // 가운데 = 옛 홈(필드)
+  });
+
+  testWidgets('홈 말풍선을 누르면 챗봇 탭 (체크받기 카드 대신, 11-27)', (tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(withGame(GameState.sample(), const MaterialApp(home: MainShell())));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 600)); // 말풍선이 튀어나온 뒤
+    await tapAndWait(tester, find.text('눌러서 알려 주기 ▸'));
+    expect(find.text('오늘의 습관'), findsNothing); // 홈을 떠났다
   });
 
   testWidgets('튜토리얼 없이 들어오면 바로 홈', (tester) async {
@@ -110,8 +122,8 @@ void main() {
       await tapAndWait(tester, find.text('확인'));
       expect(find.text(head), findsNothing);
     }
-    // 성실도 ? 는 첫 화면 "오늘" 탭에 (바텀시트를 뺐다, 11-26)
-    await tapAndWait(tester, find.text('오늘'));
+    // 성실도 ? 는 첫 화면 "홈"에 (바텀시트를 뺐다 11-26, 이름 오늘 → 홈 11-27)
+    await tapAndWait(tester, find.text('홈'));
     await tapAndWait(tester, find.byType(SincerityHelp));
     expect(find.text('성실도가 뭐예요?'), findsOneWidget);
     await tapAndWait(tester, find.text('확인'));
