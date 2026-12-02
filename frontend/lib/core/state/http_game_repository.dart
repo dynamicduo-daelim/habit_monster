@@ -457,10 +457,6 @@ class HttpGameRepository implements GameRepository {
   @override
   Future<bool> buy(ShopItem item, {int count = 1}) async {
     if (count < 1) return false;
-    if (!Catalog.hasServerCode(item)) {
-      // 쿠키: 서버 아이템 코드 · 시드가 나오면 연결 (가격은 앱 임시값 Economy.cookiePrice, 11-26)
-      throw const ApiException('NOT_READY', '쿠키는 아직 서버에서 살 수 없어요');
-    }
     final res = await api.send('POST', '/shop/purchases',
         idempotent: true, body: {'itemCode': Catalog.serverCodeOf(item), 'quantity': count}) as Map<String, dynamic>;
     state.applyPurchase(gold: res['gold'] as int, item: item, quantity: res['quantity'] as int);
@@ -471,17 +467,21 @@ class HttpGameRepository implements GameRepository {
   @override
   Future<int> feed(OwnedMonster m, ShopItem potion) async {
     if ((state.inventory[potion.id] ?? 0) <= 0) return -1;
-    if (!Catalog.hasServerCode(potion)) {
-      // 쿠키: 서버 API · 아이템 코드가 나오면 연결 (D-79, 윤서)
-      throw const ApiException('NOT_READY', '쿠키는 아직 서버에서 줄 수 없어요');
+    final Map<String, dynamic> res;
+    try {
+      res = await api.send('POST', '/monsters/${m.uid}/feed',
+          idempotent: true, body: {'itemCode': Catalog.serverCodeOf(potion)}) as Map<String, dynamic>;
+    } on ApiException catch (e) {
+      // 쿠키: 오늘 이미 먹었거나 호감도 가득이면 서버가 409 — 쿠키는 안 줄어든다. "오늘 먹음"으로 표시하고 안내 문구를 올린다.
+      if (e.code == 'ALREADY_DONE_TODAY' && potion.isSnack) state.applyFeedRefused(m);
+      rethrow;
     }
-    final res = await api.send('POST', '/monsters/${m.uid}/feed',
-        idempotent: true, body: {'itemCode': Catalog.serverCodeOf(potion)}) as Map<String, dynamic>;
     state.applyFeed(m,
         potion: potion,
         expGained: res['expGained'] as int,
         levelAfter: res['levelAfter'] as int,
-        remaining: res['remainingQuantity'] as int);
+        remaining: res['remainingQuantity'] as int,
+        affection: res['affection'] as int?); // 쿠키만 값이 있다 (물약은 null)
     return (res['levelAfter'] as int) - (res['levelBefore'] as int);
   }
 

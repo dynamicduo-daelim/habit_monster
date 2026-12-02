@@ -463,14 +463,35 @@ void main() {
       expect((m.level, s.inventory[potion.id]), (8, 1));
     });
 
-    test('쿠키: 서버 코드가 나오기 전엔 서버를 부르지 않고 안내 (D-79)', () async {
-      final (s, r, _) = await loaded();
-      s.inventory['cookie'] = 1;
-      final before = requests.length;
-      await expectLater(
-          r.feed(s.monsterByUid('10')!, Catalog.cookie), throwsA(isA<ApiException>().having((e) => e.code, 'code', 'NOT_READY')));
-      expect(requests.length, before);
-      expect(s.inventory['cookie'], 1);
+    test('쿠키 구매: COOKIE 코드로 서버에 보내고 골드 · 개수는 서버 값', () async {
+      final (s, r, routes) = await loaded();
+      routes['POST /shop/purchases'] = {'purchaseId': 301, 'totalPrice': 10, 'gold': 90, 'itemCode': 'COOKIE', 'quantity': 3};
+      expect(await r.buy(Catalog.cookie), isTrue);
+      expect(jsonDecode(requests.last.body), {'itemCode': 'COOKIE', 'quantity': 1});
+      expect((s.gold, s.inventory['cookie']), (90, 3));
+    });
+
+    test('쿠키 먹이기: 서버 호감도 반영 · 오늘 먹음 표시 · 레벨은 그대로 (D-106)', () async {
+      final (s, r, routes) = await loaded();
+      s.inventory['cookie'] = 2;
+      routes['POST /monsters/10/feed'] = {
+        'expGained': 0, 'levelBefore': 7, 'levelAfter': 7, 'stageBefore': 0, 'stageAfter': 0, 'evolved': false,
+        'remainingQuantity': 1, 'affectionGain': 2, 'affection': 42, 'affectionTier': 'MID',
+      };
+      final m = s.monsterByUid('10')!;
+      final level = m.level;
+      expect(await r.feed(m, Catalog.cookie), 0);
+      expect(jsonDecode(requests.last.body), {'itemCode': 'COOKIE'});
+      expect((m.affection, m.fedToday, m.level, s.inventory['cookie']), (42, true, level, 1));
+    });
+
+    test('쿠키 먹이기: 오늘 이미 먹었으면(409) 쿠키는 그대로, 오늘 먹음으로 표시하고 안내를 올린다', () async {
+      final (s, r, routes) = await loaded();
+      s.inventory['cookie'] = 2;
+      routes['POST /monsters/10/feed'] = _json({'code': 'ALREADY_DONE_TODAY', 'message': '오늘은 이미 했어요'}, 409);
+      final m = s.monsterByUid('10')!;
+      await expectLater(r.feed(m, Catalog.cookie), throwsA(isA<ApiException>().having((e) => e.code, 'code', 'ALREADY_DONE_TODAY')));
+      expect((m.fedToday, s.inventory['cookie']), (true, 2));
     });
 
     test('교감: 오른 호감도 반영, 오늘 이미 했으면 표시하고 안내 문구를 올린다', () async {
