@@ -26,7 +26,10 @@ import '../../core/state/unlocks.dart';
 import '../gift/gift_box_screen.dart';
 import 'monster_overlay.dart';
 import 'purchase_popups.dart';
+import 'quest_tab.dart';
 import 'shop_overlay.dart';
+import 'surprise_popup.dart';
+import '../../core/state/surprise_seen.dart';
 
 enum HomeOverlayKind { none, shop, bag, monster }
 
@@ -111,7 +114,117 @@ class _HomeScreenState extends State<HomeScreen> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _openingChatter();
       _shopRequests = MainShell.maybeOf(context)?.shopRequests?..addListener(_openShop);
+      _checkSurprise();
     });
+  }
+
+  // ---------- 깜짝 퀘스트 알림 (기획 2026-12-03-퀘스트-화면) ----------
+  /// `!`를 띄운 몬스터 (없으면 null).
+  String? _alertUid;
+  bool _surpriseBusy = false;
+
+  /// 가방을 처음 열 탭 (0 아이템, 1 몬스터, 2 퀘스트).
+  int _bagTab = 0;
+
+  /// 퀘스트를 조회해 새 깜짝이 있으면: 몬스터 옆 `!` → 한 줄 알림 → 팝업. 같은 날 같은 퀘스트는 한 번만 (기기에 기억).
+  /// 서버가 푸시를 주지 않아서, 홈이 보일 때마다 조회로 알아챈다.
+  Future<void> _checkSurprise() async {
+    if (_surpriseBusy || !mounted || !widget.active || widget.tutorial) return;
+    _surpriseBusy = true;
+    try {
+      final s = GameScope.read(context);
+      await runGameAction(context, (r) => r.loadQuests(), onError: (_) {});
+      final q = s.surprise;
+      if (!mounted || q == null || q.done) return;
+      if (await SurpriseSeen.isSeen(q.code)) {
+        s.markSurpriseSeen();
+        return;
+      }
+      final target = s.fieldMonsters.where((m) => m.uid == q.targetMonsterId).firstOrNull ?? s.fieldMonsters.firstOrNull;
+      if (!mounted || !_idle || target == null) return; // 다른 창이 떠 있으면 다음에
+      _talkClear?.cancel();
+      setState(() {
+        _alertUid = target.uid;
+        _talk = {}; // 말풍선이 ! 를 가리지 않게
+      });
+      await Future<void>.delayed(const Duration(milliseconds: 1200));
+      if (!mounted) return;
+      MainShell.of(context).toast('깜짝 퀘스트가 나타났어요!');
+      await Future<void>.delayed(const Duration(milliseconds: 1800));
+      if (!mounted || !_idle) return; // 그사이 다른 탭 · 창으로 갔으면 팝업을 띄우지 않고 다음에 다시
+      await SurpriseSeen.markSeen(q.code);
+      s.markSurpriseSeen();
+      if (!mounted) return;
+      final tm = s.monsterByUid(q.targetMonsterId);
+      final go = await showSurprisePopup(
+        context,
+        q,
+        monsterAsset: tm == null ? null : Catalog.speciesById(tm.speciesId).assetAt(tm.level),
+      );
+      if (!mounted) return;
+      setState(() => _alertUid = null);
+      if (go) _goQuest(q);
+    } finally {
+      _surpriseBusy = false;
+      if (mounted && _alertUid != null) setState(() => _alertUid = null);
+    }
+  }
+
+  /// 퀘스트 "가기 ▶": 열려 있던 창을 닫고 퀘스트에 맞는 곳으로.
+  void _goQuest(Quest q) {
+    final shell = MainShell.of(context);
+    final s = GameScope.read(context);
+    final go = questGoOf(q);
+    final u = UnlocksScope.maybeOf(context);
+    // 아직 잠긴 곳으로는 보내지 않는다 (단계별 열기, D-100)
+    final need = switch (go) {
+      QuestGo.bagItems || QuestGo.bagMonsters => Feature.bag,
+      QuestGo.dex => Feature.dex,
+      _ => null,
+    };
+    if (need != null && u != null && !u.isOpen(need)) {
+      _close();
+      shell.toast(need.lockHint);
+      return;
+    }
+    switch (go) {
+      case QuestGo.field:
+        _close();
+        final m = s.monsterByUid(q.targetMonsterId);
+        if (m != null) _openMonster(m);
+      case QuestGo.feed:
+        final m = s.monsterByUid(q.targetMonsterId);
+        if (m != null) {
+          _openMonster(m, feed: true);
+        } else {
+          _close();
+        }
+      case QuestGo.partner:
+        _close();
+        final m = s.fieldMonsters.where((m) => m.uid != s.chatPartnerUid).firstOrNull;
+        if (m != null) _openMonster(m);
+      case QuestGo.bagItems:
+        setState(() {
+          _bagTab = 0;
+          _overlay = HomeOverlayKind.bag;
+        });
+      case QuestGo.bagMonsters:
+        setState(() {
+          _bagTab = 1;
+          _overlay = HomeOverlayKind.bag;
+        });
+      case QuestGo.shop:
+        _openShop();
+      case QuestGo.explore:
+        _close();
+        shell.goTab(MainShell.chatTab);
+      case QuestGo.dex:
+        _close();
+        shell.goTab(MainShell.dexTab);
+      case QuestGo.habits:
+        _close();
+        shell.goTab(MainShell.habitsTab);
+    }
   }
 
   /// 상단 바 성실볼 칩 → 상점 (셸이 보내는 요청).
@@ -122,6 +235,7 @@ class _HomeScreenState extends State<HomeScreen> {
   @override
   void didUpdateWidget(HomeScreen old) {
     super.didUpdateWidget(old);
+    if (widget.active && !old.active) WidgetsBinding.instance.addPostFrameCallback((_) => _checkSurprise()); // 그리는 중에 상태를 바꾸지 않게
     if (widget.tutorial && !old.tutorial) {
       _iconsHidden = false; // 튜토리얼이 아이콘을 가리킨다
       _overlay = HomeOverlayKind.none;
@@ -294,7 +408,7 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   void _chatterStep() {
-    if (!mounted || !_idle) return;
+    if (!mounted || !_idle || _alertUid != null) return;
     final f = GameScope.read(context).fieldMonsters;
     if (f.isEmpty || _rand.nextDouble() < 0.25) {
       setState(() => _talk = {});
@@ -420,7 +534,8 @@ class _HomeScreenState extends State<HomeScreen> {
     final iconUp = (_tick ~/ 2).isOdd;
 
     // 아래쪽(앞)에 있는 몬스터를 나중에 그린다. 끌고 있는 몬스터는 맨 위.
-    int depth(int i) => mons[i].uid == _dragUid ? 1000 : 0;
+    // 끌고 있는 몬스터가 맨 위, 그다음이 `!`가 뜬 몬스터
+    int depth(int i) => mons[i].uid == _dragUid ? 1000 : (mons[i].uid == _alertUid ? 500 : 0);
     final order = [for (var i = 0; i < mons.length; i++) i]
       ..sort((a, b) {
         final d = depth(a).compareTo(depth(b));
@@ -517,7 +632,11 @@ class _HomeScreenState extends State<HomeScreen> {
                     icon: PixelIcons.fieldBag,
                     labelColor: AppColors.text,
                     bob: iconUp ? 0 : -_iconBob,
-                    onTap: () => setState(() => _overlay = HomeOverlayKind.bag),
+                    badge: !s.surpriseSeen && s.surprise != null, // 안 본 깜짝 퀘스트 — 점만
+                    onTap: () => setState(() {
+                      _bagTab = 0;
+                      _overlay = HomeOverlayKind.bag;
+                    }),
                   ),
                   if (unlocks?.isOpen(Feature.gift) ?? true) ...[
                   const SizedBox(height: 6),
@@ -604,6 +723,9 @@ class _HomeScreenState extends State<HomeScreen> {
             if (_overlay == HomeOverlayKind.bag)
               Positioned.fill(
                 child: BagOverlay(
+                  key: ValueKey('bag$_bagTab'),
+                  initialTab: _bagTab,
+                  onQuestGo: _goQuest,
                   onClose: _close,
                   onUse: _useFromBag,
                   onMonstersChanged: () => setState(() {}),
@@ -727,6 +849,9 @@ class _HomeScreenState extends State<HomeScreen> {
                 ),
               ),
             ),
+          if (_alertUid == m.uid)
+            // 깜짝 퀘스트: 몬스터 머리 옆에 빨간 느낌표
+            Positioned(top: bobUp ? -10 : -5, right: 4, child: const IgnorePointer(child: _SurpriseMark())), // 통통
           if (_hearts[m.uid] case final n?)
             // 머리 근처에서 하트 세 개가 뿅뿅 올라가며 사라진다
             Positioned(
@@ -734,6 +859,30 @@ class _HomeScreenState extends State<HomeScreen> {
               child: IgnorePointer(child: _HeartBurst(key: ValueKey('hearts_${m.uid}_$n'))),
             ),
         ],
+      ),
+    );
+  }
+}
+
+/// 깜짝 퀘스트가 나타났을 때 몬스터 옆에 뜨는 `!` (빨강은 앱에서 이 표시에만 쓴다).
+class _SurpriseMark extends StatelessWidget {
+  const _SurpriseMark();
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      label: '깜짝 퀘스트',
+      child: Container(
+        width: 26,
+        height: 26,
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          color: AppColors.red,
+          border: Border.all(color: AppColors.ink, width: 2),
+          boxShadow: const [BoxShadow(color: AppColors.ink, offset: Offset(0, 3))],
+        ),
+        child: const Text('!',
+            style: TextStyle(fontFamily: AppTheme.pixelFont, fontSize: 16, fontWeight: FontWeight.w700, color: AppColors.white, height: 1)),
       ),
     );
   }

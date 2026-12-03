@@ -52,6 +52,26 @@ public class AchievementService {
 	static final String MONTHLY_BADGES = "MONTHLY_BADGES";
 	static final String PERFECT_DAY = "PERFECT_DAY";
 	static final String PERFECT_WEEK = "PERFECT_WEEK";
+	// 업적 나머지 (v15, D-108)
+	static final String PERIOD_D7 = "PERIOD_D7";
+	static final String PERIOD_D30 = "PERIOD_D30";
+	static final String PERIOD_D100 = "PERIOD_D100";
+	static final String FIRST_EXTEND = "FIRST_EXTEND";
+	static final String HABITS_FIVE = "HABITS_FIVE";
+	static final String CATEGORY_LEVEL = "CATEGORY_LEVEL";
+	static final String CATEGORIES_OPEN = "CATEGORIES_OPEN";
+	static final String BEST_FRIEND = "BEST_FRIEND";
+	static final String COOKIE_COUNT = "COOKIE_COUNT";
+	static final String EVOLVE_FIRST = "EVOLVE_FIRST";
+	static final String EVOLVE_FINAL = "EVOLVE_FINAL";
+	static final String TALK_COUNT = "TALK_COUNT";
+	static final String DEX_CATEGORY_DONE = "DEX_CATEGORY_DONE";
+	static final String EXPLORE_COUNT = "EXPLORE_COUNT";
+	static final String EXPLORE_MISS = "EXPLORE_MISS";
+	static final String CAPTURE_ESCAPED = "CAPTURE_ESCAPED";
+	static final String COMEBACK = "COMEBACK";
+	static final String HIDDEN_FRIENDS = "HIDDEN_FRIENDS";
+	static final String HIDDEN_PET_MASTER = "HIDDEN_PET_MASTER";
 
 	private static final ZoneId SEOUL = ZoneId.of("Asia/Seoul");
 
@@ -59,8 +79,8 @@ public class AchievementService {
 	public record StageView(int stage, int threshold, String title, int gold, OffsetDateTime achievedAt) {
 	}
 
-	/** 업적 한 줄. {@code current} = 지금 값 (완벽한 하루 · 한 주는 0 또는 1). */
-	public record AchievementView(String code, String name, int current, List<StageView> stages) {
+	/** 업적 한 줄. {@code current} = 지금 값 (완벽한 하루 · 한 주는 0 또는 1). {@code hidden} = 히든 (받은 뒤에만 목록에 나온다, v15). */
+	public record AchievementView(String code, String name, boolean hidden, int current, List<StageView> stages) {
 	}
 
 	/** {@code GET /achievements}. */
@@ -90,7 +110,7 @@ public class AchievementService {
 		this.dates = dates;
 	}
 
-	/** 업적 화면 — 10종을 모두 판정한 뒤 보여 준다 (그래서 쓰기 트랜잭션). */
+	/** 업적 화면 — 29종을 모두 판정한 뒤 보여 준다 (그래서 쓰기 트랜잭션). 못 받은 히든은 뺀다. */
 	@Transactional
 	public Achievements list(long userId) {
 		if (!config.questEnabled()) {
@@ -104,12 +124,18 @@ public class AchievementService {
 		Map<String, Long> got = new HashMap<>();
 		repo.achieved(userId).forEach(a -> got.put(key(a.code(), a.stage()), a.achievedMs()));
 		List<AchievementView> views = new ArrayList<>();
-		byCode.forEach((code, rows) -> views.add(new AchievementView(code, rows.get(0).name(), values.get(code),
+		byCode.forEach((code, rows) -> {
+			boolean hidden = rows.get(0).hidden();
+			if (hidden && rows.stream().noneMatch(s -> got.containsKey(key(code, s.stage())))) {
+				return; // 히든: 하나도 못 받았으면 목록에서 뺀다 (이름 · 기준값도 안 보임)
+			}
+			views.add(new AchievementView(code, rows.get(0).name(), hidden, values.get(code),
 				rows.stream().map(s -> {
 					Long ms = got.get(key(code, s.stage()));
 					return new StageView(s.stage(), s.threshold(), s.title(), s.rewardGold(),
 							ms == null ? null : OffsetDateTime.ofInstant(Instant.ofEpochMilli(ms), SEOUL));
-				}).toList())));
+				}).toList()));
+		});
 		return new Achievements(true, repo.displayTitle(userId).orElse(null), views);
 	}
 
@@ -172,6 +198,25 @@ public class AchievementService {
 			case MONTHLY_BADGES -> repo.badgeCount(userId);
 			case PERFECT_DAY -> perfect(userId, QuestService.DAILY, dates.today()) ? 1 : 0;
 			case PERFECT_WEEK -> perfect(userId, QuestService.WEEKLY, dates.weekStart()) ? 1 : 0;
+			case PERIOD_D7 -> habits.endedPeriodCount(userId, "D7");
+			case PERIOD_D30 -> habits.endedPeriodCount(userId, "D30");
+			case PERIOD_D100 -> habits.endedPeriodCount(userId, "D100");
+			case FIRST_EXTEND -> habits.extendedPeriodCount(userId);
+			case HABITS_FIVE -> habits.openHabitCount(userId);
+			case CATEGORY_LEVEL -> habits.maxCategoryLevel(userId);
+			case CATEGORIES_OPEN -> habits.openedCategories(userId).size();
+			case BEST_FRIEND -> monsters.bestFriendCount(userId);
+			case COOKIE_COUNT -> monsters.affectionCount(userId, "FEED");
+			case EVOLVE_FIRST -> monsters.evolvedCount(userId, 1);
+			case EVOLVE_FINAL -> monsters.evolvedCount(userId, 2);
+			case TALK_COUNT -> monsters.talkDayCount(userId);
+			case DEX_CATEGORY_DONE -> monsters.completedCategoryCount(userId);
+			case EXPLORE_COUNT -> monsters.exploreCount(userId);
+			case EXPLORE_MISS -> monsters.missCount(userId);
+			case CAPTURE_ESCAPED -> monsters.escapedCount(userId);
+			case COMEBACK -> repo.comebackCount(userId);
+			case HIDDEN_FRIENDS -> monsters.fieldCount(userId);
+			case HIDDEN_PET_MASTER -> monsters.maxPetMonstersInDay(userId);
 			default -> 0; // 시드에 새 업적을 더했는데 서버가 아직 모르면 받지 않는다
 		};
 	}

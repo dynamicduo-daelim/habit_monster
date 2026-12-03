@@ -1,6 +1,36 @@
 # DB 공식 설계 메모 — 앱 · 서버에 맞추기
 
-## v1.17 (2026-12-02) — 지금 기준 (API 명세 v14 — 조건 깜짝 퀘스트, D-107)
+## v1.18 (2026-12-03) — 지금 기준 (API 명세 v15 — 업적 나머지, D-108)
+
+윤서 요청(12-03)으로 Claude가 썼다. 근거는 `docs/제안/2026-12-03-업적-나머지.md` · 퀘스트 8단계(`docs/quest/8-업적-나머지.md`).
+
+**바뀐 것**
+- `quest.achievement_def`에 `is_hidden` (히든 업적은 받기 전에 목록에서 뺌)
+- 새 테이블 `quest.comeback_log(id, user_id → identity.users, returned_on, away_days ≥ 1, created_at, UNIQUE(user_id, returned_on))` — 「돌아온 모험가」 복귀 기록 · 30일 쿨다운 · 선물 출처 번호. **스키마 간 FK +1쌍**(S-1 · L-A5가 30 → 31쌍)
+- 시드: 업적 19종(`sort_order` 11~29, 히든 2종) · 단계 28개(**골드 0** — 칭호만, 합계는 그대로 370G) · 설정 2개 `quest_comeback_absent_days` 7 · `quest_comeback_cooldown_days` 30
+- `verify.sql` +8 (S-49 히든 · S-50 기준값 · S-51 설정 · S-52 권한 + 복귀 기록 검사 4), S-1 · S-38 · `verify_later` L-A5 갱신
+
+**검증 (12-03)**
+- 임시 PostgreSQL 16 새 DB(`schema → seed → schema_later → verify + verify_later`, **한 세션에서 이어서**) **280개 모두 통과** (272 + 새 8)
+- v1.17 DB(`HEAD`의 schema · seed)에 `migrate-v1.18.sql` **두 번** → `schema_later` → 같은 검사 280개 통과. 확인 줄 `1 | 1 | 29 | 56 | 2 | 2` (히든 칸 · 새 표 · 업적 · 단계 · 히든 · 설정)
+- **Supabase는 아직** — 사용자가 확인 쿼리(아래)를 돌려 결과를 준 뒤 적용
+
+**이미 만든 DB에 적용** — `backend/db/migrate-v1.18.sql`을 한 번 (v1.17 적용 뒤, 두 번 실행해도 안전). 기존 사용자 데이터는 바꾸지 않는다. 새 서버는 `quest_comeback_*` 키 2개가 없으면 뜨지 않으므로 **새 서버 배포보다 먼저**.
+
+**Supabase 확인 쿼리 (적용 전, 결과를 알려 주기)**:
+```sql
+SELECT
+  (SELECT count(*) FROM information_schema.columns WHERE table_schema = 'quest' AND table_name = 'achievement_def'
+     AND column_name = 'is_hidden')                                                        AS hidden_col,    -- 0이어야 새로 들어감
+  (SELECT count(*) FROM information_schema.tables WHERE table_schema = 'quest'
+     AND table_name = 'comeback_log')                                                      AS new_table,     -- 0
+  (SELECT count(*) FROM quest.achievement_def)                                             AS defs,          -- 10 (v1.15가 적용돼 있어야 함)
+  (SELECT count(*) FROM quest.achievement_stage)                                           AS stages,        -- 28
+  (SELECT count(*) FROM config.balance_config WHERE key LIKE 'quest_comeback_%')           AS config_keys,   -- 0
+  (SELECT count(*) FROM quest.quest_def WHERE kind = 'CONDITIONAL')                        AS cond_defs;     -- 10 (v1.17이 적용돼 있어야 함)
+```
+
+## v1.17 (2026-12-02) — (API 명세 v14 — 조건 깜짝 퀘스트, D-107)
 
 윤서 요청(12-02)으로 Claude가 썼다. 근거는 `docs/제안/2026-12-02-조건깜짝퀘스트.md` · 퀘스트 7단계(`docs/quest/7-조건깜짝퀘스트.md`).
 

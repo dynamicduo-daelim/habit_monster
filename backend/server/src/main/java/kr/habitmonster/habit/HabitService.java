@@ -236,6 +236,7 @@ public class HabitService {
 		}
 		long id = addHabit(userId, req.categoryCode(), req.measureTypeId(), name, req.dailyTarget(), req.periodCode(),
 				startDate(userId));
+		events.publishEvent(new HabitChanged(userId)); // 업적 "습관 5개 동시" (D-108)
 		return view(habits.habit(userId, id).orElseThrow());
 	}
 
@@ -260,6 +261,7 @@ public class HabitService {
 		habits.insertPeriod(habitId, habits.lastSeq(habitId) + 1, req.periodCode(),
 				config.periodDays().get(req.periodCode()), target, startDate(userId));
 		habits.reopenHabit(habitId);
+		events.publishEvent(new HabitChanged(userId)); // 업적 "첫 연장" (D-108)
 		return view(habits.habit(userId, habitId).orElseThrow());
 	}
 
@@ -777,6 +779,36 @@ public class HabitService {
 	@Transactional(readOnly = true)
 	public int checkinDayCount(long userId) {
 		return habits.checkinDayCount(userId);
+	}
+
+	/** 그 기간(D7 · D30 · D100)을 채운 기간 수 — 업적 (D-108). */
+	@Transactional(readOnly = true)
+	public int endedPeriodCount(long userId, String periodCode) {
+		return habits.endedPeriodCount(userId, periodCode);
+	}
+
+	/** 연장한 기간(2번째 이후) 수 — 업적 "첫 연장" (D-108). */
+	@Transactional(readOnly = true)
+	public int extendedPeriodCount(long userId) {
+		return habits.extendedPeriodCount(userId);
+	}
+
+	/** 습관 칸을 차지한 습관 수 (진행 중 + 기간 완료) — 업적 "습관 5개 동시" (D-108). */
+	@Transactional(readOnly = true)
+	public int openHabitCount(long userId) {
+		return habits.countOpen(userId);
+	}
+
+	/** 열린 카테고리 중 가장 높은 레벨 — 업적 (D-108). */
+	@Transactional(readOnly = true)
+	public int maxCategoryLevel(long userId) {
+		return habits.maxCategoryLevel(userId);
+	}
+
+	/** {@code day} 앞의 마지막 출석일 — 「돌아온 모험가」 (D-108). */
+	@Transactional(readOnly = true)
+	public Optional<LocalDate> lastAttendanceBefore(long userId, LocalDate day) {
+		return habits.lastAttendanceBefore(userId, day);
 	}
 
 	/** 출석한 날 수 (전체) — 업적 (D-102). */

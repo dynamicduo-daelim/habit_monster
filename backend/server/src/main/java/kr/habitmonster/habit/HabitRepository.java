@@ -120,6 +120,34 @@ class HabitRepository {
 			.single();
 	}
 
+	/** 그 기간(D7 · D30 · D100)을 채운 습관 기간 수 — 업적 (D-108). */
+	int endedPeriodCount(long userId, String periodCode) {
+		return db.sql("""
+			select count(*) from habit.habit_period p join habit.habit h on h.id = p.habit_id
+			 where h.user_id = ? and p.period_code = ? and p.ended_on is not null""")
+			.params(userId, periodCode).query(Integer.class).single();
+	}
+
+	/** 연장한 기간(2번째 이후) 수. */
+	int extendedPeriodCount(long userId) {
+		return db.sql("""
+			select count(*) from habit.habit_period p join habit.habit h on h.id = p.habit_id
+			 where h.user_id = ? and p.seq >= 2""")
+			.param(userId).query(Integer.class).single();
+	}
+
+	/** 열린 카테고리 중 가장 높은 레벨 (없으면 0). */
+	int maxCategoryLevel(long userId) {
+		return db.sql("select coalesce(max(level), 0) from habit.user_category where user_id = ?")
+			.param(userId).query(Integer.class).single();
+	}
+
+	/** {@code day} 앞의 마지막 출석일 (없으면 비어 있음) — 돌아온 모험가 (D-108). */
+	Optional<LocalDate> lastAttendanceBefore(long userId, LocalDate day) {
+		return db.sql("select attended_on from habit.attendance where user_id = ? and attended_on < ? order by attended_on desc limit 1")
+			.params(userId, day).query(LocalDate.class).optional();
+	}
+
 	int attendanceCount(long userId) {
 		return db.sql("select count(*) from habit.attendance where user_id = ?").param(userId).query(Integer.class)
 			.single();

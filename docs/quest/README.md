@@ -18,7 +18,7 @@
 | 5 | [5-업적-칭호-1차.md](5-업적-칭호-1차.md) | 업적 10종 + `displayTitle`(최근 1개 자동) | 서버 끝(11-30) — 명세 v12 · DB v1.15(11-29, D-102) · Supabase · 로컬 DB 적용 · 서버 · 테스트 13개(전체 272). 남은 것: 배포 · 앱 |
 | 6 | [6-깜짝퀘스트.md](6-깜짝퀘스트.md) | 하루 1 · 50% `[가정]` · 주 상한 없음 · 3G, `Dice` 한 번 굴려 저장, 후보 10개 + 쿠키 API | 서버 끝(12-02) — 명세 v13 · DB v1.16 · D-105 · D-106. 남은 것: Supabase `migrate-v1.16.sql` · 앱 |
 | 7 | [7-조건깜짝퀘스트.md](7-조건깜짝퀘스트.md) | 조건 깜짝 10종 + 파트너 이력 · 말 걸기 날짜 (한 풀 · 같은 50%) | 서버 끝(12-02) — 명세 v14 · DB v1.17 · D-107. 남은 것: Supabase `migrate-v1.17.sql` · 앱. 포획 실패 기록은 8단계로 |
-| 8 | [8-업적-나머지.md](8-업적-나머지.md) | 5단계에서 뺀 업적 | |
+| 8 | [8-업적-나머지.md](8-업적-나머지.md) | 업적 19종 더해 29종 · 복귀(반복 보상) · 히든 2종 (집중 · 경제는 뺌) | 서버 끝(12-03) — 명세 v15 · DB v1.18 · D-108. 남은 것: Supabase `migrate-v1.18.sql` · 앱(업적 화면) |
 
 상태 칸: 비어 있음 → 할 차례 → 진행 중 → 끝 (날짜). 단계 안의 체크박스가 모두 [x]가 되면 "끝".
 
@@ -52,7 +52,9 @@
 | `monster.MonsterTalked(userId, userMonsterId, businessDate)` | `MonsterService.line` | 성공 | `DAILY_TALK` (2) · 깜짝 (6 · 7) |
 | `habit.TimerStopped(userId, habitId, businessDate, minutes, endReason)` | `TimerService.stop` (USER · MAX_DURATION · HABIT_STOPPED) | 탈퇴 정리는 안 보냄 · 날짜는 끝난 날 | `DAILY_TIMER` (2) · 업적 집중 (8) |
 | `habit.Attended(userId, businessDate)` | `HabitService.attend` | 그날 첫 출석만 | 주간 `WEEKLY_ATTEND` (3) · 업적 `ATTEND_DAYS` (5) |
-| `monster.DexAdded(userId, speciesId)` | `MonsterService.grantStarter` · `capture` | 도감에 새 종이 들어갔을 때만 | 업적 `DEX_COUNT` (5) |
+| `monster.DexAdded(userId, speciesId)` | `MonsterService.grantStarter` · `capture` | 도감에 새 종이 들어갔을 때만 | 업적 `DEX_COUNT` (5) · `DEX_CATEGORY_DONE` · `HIDDEN_FRIENDS` (8) |
+| `monster.CaptureFailed(userId)` | `MonsterService.capture` | 볼을 던졌지만 놓쳤을 때(`ESCAPED`) | 업적 `CAPTURE_ESCAPED` (8) |
+| `habit.HabitChanged(userId)` | `HabitService.create` · `renew` | 습관을 만들었거나 기간을 연장했을 때 | 업적 `HABITS_FIVE` · `FIRST_EXTEND` (8) |
 | `monster.MonsterFed(userId, userMonsterId, businessDate, itemCode)` | `MonsterService.feedCookie` · `feed` | 쿠키가 먹혔을 때(거절은 안 보냄) · 물약을 먹였을 때 (7) | 깜짝 `SURPRISE_COOKIE` (6) · 조건 `COND_GLOOMY`(쿠키) · `COND_ONE_STEP`(물약) (7) |
 | `explore.ExploreDone(userId, businessDate)` | `ExploreService.explore` | 탐색이 성공해 골드를 넣은 뒤 (결과 무관) | 깜짝 `SURPRISE_EXPLORE` (6) |
 | `monster.MonsterMoved(…, location)` · `monster.PartnerSet(…, firstTime)` | `MonsterService.move` · `changePartner` | 실제로 바뀐 때만 | 깜짝 `SURPRISE_MOVE` · `SURPRISE_PARTNER` (6) · 조건 `COND_EMPTY_SPOT`(도착지 FIELD) · `COND_PARTNER_TODAY`(처음 파트너) (7) |

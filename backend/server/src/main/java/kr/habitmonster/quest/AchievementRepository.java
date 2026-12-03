@@ -15,7 +15,7 @@ import org.springframework.stereotype.Repository;
 class AchievementRepository {
 
 	/** 단계 한 줄 (업적 이름을 붙여서). */
-	record StageRow(String code, String name, int stage, int threshold, String title, int rewardGold) {
+	record StageRow(String code, String name, boolean hidden, int stage, int threshold, String title, int rewardGold) {
 	}
 
 	/** 받은 단계 — {@code achievedMs} = 받은 시각(밀리초). */
@@ -31,7 +31,7 @@ class AchievementRepository {
 	/** 켜진 업적의 단계 전부 — 업적 순서, 단계는 낮은 것부터. */
 	List<StageRow> stages() {
 		return db.sql("""
-			select d.code, d.name, s.stage, s.threshold, s.title, s.reward_gold
+			select d.code, d.name, d.is_hidden as hidden, s.stage, s.threshold, s.title, s.reward_gold
 			  from quest.achievement_def d join quest.achievement_stage s on s.achievement_code = d.code
 			 where d.is_active order by d.sort_order, s.stage""")
 			.query(StageRow.class).list();
@@ -59,6 +59,26 @@ class AchievementRepository {
 			  join quest.achievement_stage s on s.achievement_code = a.achievement_code and s.stage = a.stage
 			 where a.user_id = ? order by a.achieved_at desc, a.id desc limit 1""")
 			.param(userId).query(String.class).optional();
+	}
+
+	// ---------- 돌아온 모험가 (v1.18, D-108) ----------
+	/** 복귀 기록 수 — 업적 {@code COMEBACK}의 값. */
+	int comebackCount(long userId) {
+		return db.sql("select count(*) from quest.comeback_log where user_id = ?").param(userId).query(Integer.class).single();
+	}
+
+	/** 마지막으로 돌아온 날 (없으면 비어 있음) — 쿨다운 판정. */
+	Optional<LocalDate> lastComebackDay(long userId) {
+		return db.sql("select returned_on from quest.comeback_log where user_id = ? order by returned_on desc limit 1")
+			.param(userId).query(LocalDate.class).optional();
+	}
+
+	/** 복귀 기록 한 줄 — 같은 날은 한 번만. 이번에 들어갔으면 그 줄 id (= 물약 선물의 출처 번호). */
+	Optional<Long> insertComeback(long userId, LocalDate day, int awayDays) {
+		return db.sql("""
+			insert into quest.comeback_log (user_id, returned_on, away_days) values (?, ?, ?)
+			on conflict (user_id, returned_on) do nothing returning id""")
+			.params(userId, day, awayDays).query(Long.class).optional();
 	}
 
 	/** 완료한 퀘스트 수 (일일 · 주간만 — 깜짝은 세지 않는다, D-105). */

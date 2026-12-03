@@ -241,6 +241,8 @@ class Quest {
     required this.status,
     this.lockReason,
     this.weekly = false,
+    this.targetMonsterId,
+    this.targetMonsterName,
   });
   final String code; // DAILY_CHECKIN · WEEKLY_ATTEND …
   final String title;
@@ -252,6 +254,10 @@ class Quest {
   /// `NO_TIMER_HABIT` · `NOT_ENOUGH_CATEGORIES` (잠겼을 때만).
   final String? lockReason;
   final bool weekly;
+
+  /// 대상 몬스터가 있는 조건 깜짝 퀘스트 (`targetMonster{monsterId,name}`, 명세 v14). [OwnedMonster.uid]와 같은 값.
+  final String? targetMonsterId;
+  final String? targetMonsterName;
 
   bool get done => status == QuestStatus.done;
   bool get locked => status == QuestStatus.locked;
@@ -283,8 +289,17 @@ class Gift {
 
 /// 선물함 화면에 쓰는 퀘스트 묶음 + 받지 않은 선물.
 class QuestBoard {
-  const QuestBoard({required this.enabled, required this.daily, required this.weekly, this.gifts = const []});
+  const QuestBoard({
+    required this.enabled,
+    required this.daily,
+    required this.weekly,
+    this.gifts = const [],
+    this.surprise,
+  });
   final bool enabled;
+
+  /// 오늘의 깜짝 퀘스트 (없으면 null — 안 나온 날을 보여 주지 않는다, 실패 비처벌).
+  final Quest? surprise;
   final List<Quest> daily;
   final List<Quest> weekly;
   final List<Gift> gifts;

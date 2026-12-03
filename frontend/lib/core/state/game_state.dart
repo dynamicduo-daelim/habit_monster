@@ -171,6 +171,30 @@ class GameState extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// 오늘의 깜짝 퀘스트 (`GET /quests`의 `surprise`, 없으면 null). 퀘스트를 조회할 때마다 고친다.
+  Quest? surprise;
+
+  /// 사용자가 이 깜짝 퀘스트를 이미 봤는지 (알림을 띄웠거나 퀘스트 탭에서 확인). 안 봤으면 `!` · 탭 빨간 점.
+  bool surpriseSeen = true;
+
+  /// 조회 결과를 옮긴다. 다른 퀘스트가 나타났으면(코드가 다르면) "안 봄"으로 돌린다.
+  void applySurprise(Quest? q, {bool seen = false}) {
+    final changed = surprise?.code != q?.code;
+    surprise = q;
+    if (q == null) {
+      surpriseSeen = true;
+    } else if (changed) {
+      surpriseSeen = seen;
+    }
+    notifyListeners();
+  }
+
+  void markSurpriseSeen() {
+    if (surpriseSeen) return;
+    surpriseSeen = true;
+    notifyListeners();
+  }
+
   /// 오늘 출석했는지 = 오늘 앱(홈)에 들어왔는지. 습관 체크인과는 별개다 (2026-10-10, 결정 D-15).
   bool attendedToday = false;
 
