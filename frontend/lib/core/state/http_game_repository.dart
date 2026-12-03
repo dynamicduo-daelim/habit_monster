@@ -543,23 +543,32 @@ class HttpGameRepository implements GameRepository {
   Future<QuestBoard> loadQuests() async {
     final r = await Future.wait([api.get('/quests'), api.get('/gifts')]);
     final res = r[0] as Map<String, dynamic>;
+    Quest one(Map<String, dynamic> q, {required bool weekly}) {
+      final tm = q['targetMonster'] as Map<String, dynamic>?;
+      return Quest(
+        code: q['code'] as String,
+        title: q['title'] as String,
+        progress: q['progress'] as int,
+        target: q['target'] as int,
+        rewardGold: q['rewardGold'] as int,
+        status: switch (q['status']) {
+          'DONE' => QuestStatus.done,
+          'LOCKED' => QuestStatus.locked,
+          _ => QuestStatus.inProgress,
+        },
+        lockReason: q['lockReason'] as String?,
+        weekly: weekly,
+        targetMonsterId: tm == null ? null : '${tm['monsterId']}',
+        targetMonsterName: tm?['name'] as String?,
+      );
+    }
+
     List<Quest> parse(String key, {required bool weekly}) => [
-          for (final q in ((res[key] as List?) ?? const []).cast<Map<String, dynamic>>())
-            Quest(
-              code: q['code'] as String,
-              title: q['title'] as String,
-              progress: q['progress'] as int,
-              target: q['target'] as int,
-              rewardGold: q['rewardGold'] as int,
-              status: switch (q['status']) {
-                'DONE' => QuestStatus.done,
-                'LOCKED' => QuestStatus.locked,
-                _ => QuestStatus.inProgress,
-              },
-              lockReason: q['lockReason'] as String?,
-              weekly: weekly,
-            ),
+          for (final q in ((res[key] as List?) ?? const []).cast<Map<String, dynamic>>()) one(q, weekly: weekly),
         ];
+    final sur = res['surprise'] as Map<String, dynamic>?;
+    final surprise = sur == null ? null : one(sur, weekly: false);
+    state.applySurprise(surprise);
     final gifts = [
       for (final g in (((r[1] as Map<String, dynamic>)['gifts'] as List?) ?? const []).cast<Map<String, dynamic>>())
         Gift(
@@ -577,6 +586,7 @@ class HttpGameRepository implements GameRepository {
       daily: parse('daily', weekly: false),
       weekly: parse('weekly', weekly: true),
       gifts: gifts,
+      surprise: surprise,
     );
   }
 
