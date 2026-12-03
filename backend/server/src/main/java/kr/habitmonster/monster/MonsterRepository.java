@@ -237,6 +237,63 @@ class MonsterRepository {
 			.params(userId, action).query(Integer.class).single();
 	}
 
+	/** 호감도가 최대({@code max})인 몬스터 수 — 업적 "절친" (D-108). */
+	int bestFriendCount(long userId, int max) {
+		return db.sql("select count(*) from monster.user_monster where user_id = ? and affection >= ?")
+			.params(userId, max).query(Integer.class).single();
+	}
+
+	/** 레벨이 {@code level} 이상인 몬스터 수 — 업적 "진화" (D-108). */
+	int levelAtLeastCount(long userId, int level) {
+		return db.sql("select count(*) from monster.user_monster where user_id = ? and level >= ?")
+			.params(userId, level).query(Integer.class).single();
+	}
+
+	/** 하루에 쓰다듬기를 받은 서로 다른 몬스터 수의 최댓값 (기록이 없으면 0) — 히든 "쓰다듬기 장인" (D-108). */
+	int maxPetMonstersInDay(long userId) {
+		return db.sql("""
+			select coalesce(max(c), 0) from (
+			  select count(distinct a.user_monster_id) as c
+			    from monster.affection_action a join monster.user_monster m on m.id = a.user_monster_id
+			   where m.user_id = ? and a.action_type = 'PET' group by a.action_date) x""")
+			.param(userId).query(Integer.class).single();
+	}
+
+	/** 말 건 몬스터 · 날 수 ({@code talk_log} 줄 수) — 업적 "말 걸기 누적" (D-108). */
+	int talkDayCount(long userId) {
+		return db.sql("""
+			select count(*) from monster.talk_log t join monster.user_monster m on m.id = t.user_monster_id
+			 where m.user_id = ?""")
+			.param(userId).query(Integer.class).single();
+	}
+
+	/** 그 카테고리의 종을 모두 도감에 가진 카테고리 수 — 업적 "카테고리 도감 완성" (D-108). */
+	int completedCategoryCount(long userId) {
+		return db.sql("""
+			select count(*) from (
+			  select s.category_code from monster.monster_species s
+			    left join monster.dex_entry d on d.user_id = ? and d.species_id = s.id
+			   group by s.category_code having count(*) = count(d.species_id)) x""")
+			.param(userId).query(Integer.class).single();
+	}
+
+	/** 탐색 기록 수 (꽝 · 중복 · 등장 모두) — 업적 (D-108). */
+	int exploreCount(long userId) {
+		return db.sql("select count(*) from monster.explore_log where user_id = ?").param(userId).query(Integer.class).single();
+	}
+
+	/** 탐색 기록 중 {@code result}가 같은 수 (MISS = 꽝). */
+	int exploreResultCount(long userId, String result) {
+		return db.sql("select count(*) from monster.explore_log where user_id = ? and result = ?")
+			.params(userId, result).query(Integer.class).single();
+	}
+
+	/** 포획에 실패해 놓친({@code outcome = ESCAPED}) 기록 수. */
+	int escapedCount(long userId) {
+		return db.sql("select count(*) from monster.explore_log where user_id = ? and outcome = 'ESCAPED'")
+			.param(userId).query(Integer.class).single();
+	}
+
 	/** 가진 종 수 (도감 수). */
 	int dexCount(long userId) {
 		return db.sql("select dex_count from monster.monster_user where user_id = ?").param(userId).query(Integer.class)

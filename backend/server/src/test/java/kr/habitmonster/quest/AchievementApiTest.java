@@ -115,12 +115,12 @@ class AchievementApiTest extends PostgresTest {
 
 	// ---------- 조회 ----------
 	@Test
-	void 처음엔_10종이_모두_아직이고_표시_칭호는_없다() throws Exception {
+	void 처음엔_공개_27종이_모두_아직이고_표시_칭호는_없다() throws Exception {
 		String access = onboardedUser(E);
 		achievements(access).andExpect(status().isOk())
 			.andExpect(jsonPath("$.enabled").value(true))
 			.andExpect(jsonPath("$.displayTitle").doesNotExist())
-			.andExpect(jsonPath("$.achievements", hasSize(10)))
+			.andExpect(jsonPath("$.achievements", hasSize(27)))
 			.andExpect(jsonPath("$.achievements[0].code").value("CHECKIN_DAYS"))
 			.andExpect(jsonPath("$.achievements[0].name").value("체크인 누적 일수"))
 			.andExpect(jsonPath("$.achievements[0].current").value(0))

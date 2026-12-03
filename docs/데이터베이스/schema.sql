@@ -56,6 +56,10 @@
 --   * monster.partner_log 새로: 파트너가 된 적 있는 몬스터 (한 번이라도 되면 한 줄, 지우지 않음) — "오늘의 파트너" 판정
 --   * monster.talk_log 새로: 몬스터별 말 걸기 날짜 (하루 한 줄) — "파트너의 한마디" · "소원해진" 판정
 --   * 조건 깜짝 quest_def 10개 + 임계값 설정 5개는 시드. quest_def kind CONDITIONAL은 v1.11부터 허용
+-- v1.18 2026-12-03 (API 명세 v15 — 업적 나머지, 결정 D-108, 제안서 docs/제안/2026-12-03-업적-나머지.md)
+--   * quest.achievement_def에 is_hidden — 히든 업적은 못 받았으면 목록에서 뺀다
+--   * quest.comeback_log 새로: "돌아온 모험가" 복귀 기록 (사용자 · 돌아온 날 1줄) — 30일 쿨다운 · 반복 물약 선물 판정
+--   * 업적 19종 · 단계 28개 · 설정 2개는 시드 (칭호만, 골드 0)
 -- 설계 문서: 04_논리물리모델.md (v1.7 반영 전)
 -- MVP 밖 구성요소(결제, 수치 변경 이력, AI 기억·호출 로그)는 schema_later.sql (이 파일 다음에 적용)
 --
@@ -1030,7 +1034,8 @@ CREATE TABLE quest.achievement_def (
   code        TEXT         PRIMARY KEY,
   name        VARCHAR(30)  NOT NULL,
   sort_order  SMALLINT     NOT NULL UNIQUE,
-  is_active   BOOLEAN      NOT NULL DEFAULT true     -- 지우지 않고 끈다 (원칙 7)
+  is_active   BOOLEAN      NOT NULL DEFAULT true,    -- 지우지 않고 끈다 (원칙 7)
+  is_hidden   BOOLEAN      NOT NULL DEFAULT false    -- v1.18: 히든 — 받기 전엔 목록에 안 나온다
 );
 CREATE TABLE quest.achievement_stage (
   achievement_code  TEXT         NOT NULL REFERENCES quest.achievement_def(code),
@@ -1058,6 +1063,18 @@ BEGIN
 END $$ LANGUAGE plpgsql;
 CREATE TRIGGER tg_user_achievement_fixed BEFORE UPDATE ON quest.user_achievement
   FOR EACH ROW EXECUTE FUNCTION quest.forbid_achievement_change();
+
+-- 돌아온 모험가 (v1.18, D-108): 오래 쉬었다 돌아온 날의 기록 — 반복 보상(하급 물약)의 쿨다운 · 선물 출처 번호
+--  * 칭호는 업적 COMEBACK 1단계로 처음 한 번만, 물약은 이 표에 줄이 생길 때마다 선물 1개 (gift QUEST_ACHIEVEMENT, source_ref = 'COMEBACK-' || id)
+--  * 줄은 서버가 "그날 첫 체크인 · 마지막 출석 뒤 접속하지 않은 날 ≥ 설정 · 지난 복귀로부터 ≥ 쿨다운"일 때만 넣는다
+CREATE TABLE quest.comeback_log (
+  id           BIGINT       GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  user_id      BIGINT       NOT NULL REFERENCES identity.users(id),
+  returned_on  DATE         NOT NULL,                                -- 돌아온 업무 날짜 (그날 첫 체크인)
+  away_days    SMALLINT     NOT NULL CHECK (away_days >= 1),         -- 접속하지 않은 날 수
+  created_at   TIMESTAMPTZ  NOT NULL DEFAULT now(),
+  CONSTRAINT uq_comeback_day UNIQUE (user_id, returned_on)
+);
 
 -- =====================================================================
 -- gift (v1.13) — 쓰기 · 읽기: 선물함 모듈 (결정 D-89)

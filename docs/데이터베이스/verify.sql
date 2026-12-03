@@ -69,7 +69,9 @@ INSERT INTO _cross_fk_expected VALUES
  -- v1.14
  ('quest.user_month','identity.users'),
  -- v1.15
- ('quest.user_achievement','identity.users');
+ ('quest.user_achievement','identity.users'),
+ -- v1.18
+ ('quest.comeback_log','identity.users');
 -- schema_later.sql을 적용한 DB라면 그 블록의 FK도 허용 목록에 포함
 INSERT INTO _cross_fk_expected
 SELECT * FROM (VALUES
@@ -84,7 +86,7 @@ JOIN pg_class t ON t.oid = c.conrelid JOIN pg_namespace tn ON tn.oid = t.relname
 JOIN pg_class r ON r.oid = c.confrelid JOIN pg_namespace rn ON rn.oid = r.relnamespace
 WHERE c.contype = 'f' AND t.relnamespace <> r.relnamespace;
 INSERT INTO _result
-SELECT 'S-1 스키마 간 FK = 허용 목록과 일치 (MVP 25쌍, 나중 블록 포함 30쌍 — v1.15)',
+SELECT 'S-1 스키마 간 FK = 허용 목록과 일치 (MVP 26쌍, 나중 블록 포함 31쌍 — v1.18)',
        NOT EXISTS (SELECT * FROM _cross_fk_actual EXCEPT SELECT * FROM _cross_fk_expected)
        AND NOT EXISTS (SELECT * FROM _cross_fk_expected EXCEPT SELECT * FROM _cross_fk_actual),
        (SELECT count(*) FROM _cross_fk_actual) || '쌍';
@@ -905,9 +907,9 @@ SELECT 'S-37 설정값 v1.14 (월간 목표 20 · 성실볼 1)',
 
 -- ---------- v1.15 업적 ----------
 INSERT INTO _result
-SELECT 'S-38 업적 시드 v1.15 (10종 · 28단계 · 골드 합 370 = 체크인 160 + 도감 210)',
-       (SELECT count(*) FROM quest.achievement_def WHERE is_active) = 10
-   AND (SELECT count(*) FROM quest.achievement_stage) = 28
+SELECT 'S-38 업적 시드 v1.18 (29종 · 56단계 · 골드 합 370 = 체크인 160 + 도감 210, 나머지는 칭호만)',
+       (SELECT count(*) FROM quest.achievement_def WHERE is_active) = 29
+   AND (SELECT count(*) FROM quest.achievement_stage) = 56
    AND (SELECT sum(reward_gold) FROM quest.achievement_stage) = 370
    AND (SELECT sum(reward_gold) FROM quest.achievement_stage WHERE achievement_code NOT IN ('CHECKIN_DAYS','DEX_COUNT')) = 0, '';
 INSERT INTO _result
@@ -1031,6 +1033,37 @@ SELECT 'S-48 새 표 권한 (app_core가 partner_log · talk_log를 읽고 쓴�
        has_table_privilege('app_core','monster.partner_log','INSERT') AND has_table_privilege('app_core','monster.talk_log','INSERT')
    AND NOT EXISTS (SELECT 1 FROM pg_constraint c WHERE c.conrelid = 'quest.user_quest'::regclass AND c.contype = 'f'
                    AND c.confrelid <> 'identity.users'::regclass AND c.confrelid <> 'quest.quest_def'::regclass), '';
+
+-- ---------- v1.18 업적 나머지 ----------
+INSERT INTO _result
+SELECT 'S-49 히든 업적은 2종 (몬스터 친구들 · 쓰다듬기 장인), 나머지는 공개 (v1.18)',
+       (SELECT string_agg(code, ',' ORDER BY sort_order) FROM quest.achievement_def WHERE is_hidden) = 'HIDDEN_FRIENDS,HIDDEN_PET_MASTER'
+   AND (SELECT count(*) FROM quest.achievement_def WHERE NOT is_hidden) = 27, '';
+INSERT INTO _result
+SELECT 'S-50 새 업적 기준값 (v1.18 — 절친 1/3/5 · 간식 10/50 · 말 걸기 10/50/200 · 탐색 50/200 · 분야 도감 1/3/6 · 카테고리 6개 · 습관 5개)',
+       (SELECT string_agg(threshold::text, '/' ORDER BY stage) FROM quest.achievement_stage WHERE achievement_code = 'BEST_FRIEND') = '1/3/5'
+   AND (SELECT string_agg(threshold::text, '/' ORDER BY stage) FROM quest.achievement_stage WHERE achievement_code = 'COOKIE_COUNT') = '10/50'
+   AND (SELECT string_agg(threshold::text, '/' ORDER BY stage) FROM quest.achievement_stage WHERE achievement_code = 'TALK_COUNT') = '10/50/200'
+   AND (SELECT string_agg(threshold::text, '/' ORDER BY stage) FROM quest.achievement_stage WHERE achievement_code = 'EXPLORE_COUNT') = '50/200'
+   AND (SELECT string_agg(threshold::text, '/' ORDER BY stage) FROM quest.achievement_stage WHERE achievement_code = 'DEX_CATEGORY_DONE') = '1/3/6'
+   AND (SELECT string_agg(threshold::text, '/' ORDER BY stage) FROM quest.achievement_stage WHERE achievement_code = 'CATEGORY_LEVEL') = '10/20'
+   AND (SELECT max(threshold) FROM quest.achievement_stage WHERE achievement_code = 'CATEGORIES_OPEN') = (SELECT count(*) FROM habit.category)
+   AND (SELECT max(threshold) FROM quest.achievement_stage WHERE achievement_code = 'DEX_CATEGORY_DONE') = (SELECT count(*) FROM habit.category), '';
+INSERT INTO _result
+SELECT 'S-51 복귀 설정 v1.18 (접속하지 않은 날 7 · 쿨다운 30)',
+       (SELECT value FROM config.balance_config WHERE key = 'quest_comeback_absent_days') = '7'::jsonb
+   AND (SELECT value FROM config.balance_config WHERE key = 'quest_comeback_cooldown_days') = '30'::jsonb, '';
+SELECT pg_temp.expect_ok  ('v1.18 복귀 기록 (사용자 · 돌아온 날 1줄)',
+  $$INSERT INTO quest.comeback_log (user_id, returned_on, away_days) VALUES (1, '2026-10-06', 9)$$);
+SELECT pg_temp.expect_fail('v1.18 같은 날 복귀 기록 두 번 불가',
+  $$INSERT INTO quest.comeback_log (user_id, returned_on, away_days) VALUES (1, '2026-10-06', 9)$$);
+SELECT pg_temp.expect_fail('v1.18 접속하지 않은 날 0일 이하 복귀 불가',
+  $$INSERT INTO quest.comeback_log (user_id, returned_on, away_days) VALUES (1, '2026-10-07', 0)$$);
+SELECT pg_temp.expect_fail('v1.18 없는 사용자의 복귀 기록 불가',
+  $$INSERT INTO quest.comeback_log (user_id, returned_on, away_days) VALUES (999999, '2026-10-06', 9)$$);
+INSERT INTO _result
+SELECT 'S-52 app_core가 복귀 기록을 읽고 쓴다 (v1.18)',
+       has_table_privilege('app_core','quest.comeback_log','INSERT') AND has_table_privilege('app_core','quest.comeback_log','SELECT'), '';
 
 -- ---------- api: 중복 요청 방지 키 (v1.7) ----------
 SELECT pg_temp.expect_ok  ('v1.7 키 등록 (처리 중)',

@@ -41,7 +41,7 @@ public class BalanceConfig {
 		"exp_coef_verified", "ai_daily_call_limit", "ai_min_confidence",
 		"quest_enabled", "quest_weekly_rate_threshold", "quest_monthly_target", "quest_monthly_ball_reward",
 		"quest_surprise_chance", "quest_cond_lonely_days", "quest_cond_partner_quiet_days", "quest_cond_gold",
-		"quest_cond_field_below", "quest_cond_family_size");
+		"quest_cond_field_below", "quest_cond_family_size", "quest_comeback_absent_days", "quest_comeback_cooldown_days");
 
 	/**
 	 * 시드에 있지만 이 클래스가 읽지 않는 키 — 다른 곳에서 정하거나(업무 날짜는 {@code application.properties}),
@@ -180,6 +180,10 @@ public class BalanceConfig {
 	public int questCondFieldBelow() { return integer("quest_cond_field_below"); }
 	/** 같은 카테고리 몬스터가 필드에 이 수 이상 → "한 가족 사진". */
 	public int questCondFamilySize() { return integer("quest_cond_family_size"); }
+	/** 돌아온 모험가: 마지막 출석 뒤 접속하지 않은 날이 이 일수 이상 (D-108). */
+	public int questComebackAbsentDays() { return integer("quest_comeback_absent_days"); }
+	/** 돌아온 모험가: 지난 복귀 보상으로부터 이 일수가 지나야 다시 (D-108). */
+	public int questComebackCooldownDays() { return integer("quest_comeback_cooldown_days"); }
 
 	/** 진화 단계: 0 기본 · 1 1차 · 2 최종 = 넘은 진화 레벨 수. */
 	public int stageOf(int level) {

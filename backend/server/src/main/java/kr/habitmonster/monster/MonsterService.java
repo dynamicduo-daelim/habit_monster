@@ -304,6 +304,7 @@ public class MonsterService {
 	public Caught capture(long userId, Target t, long consumptionId) {
 		if (dice.roll() >= config.captureRate().get(t.rarity())) {
 			monsters.resolveCapture(t.exploreId(), "ESCAPED", consumptionId, null);
+			events.publishEvent(new CaptureFailed(userId)); // 업적 "아쉬운 이별" (D-108)
 			return new Caught("ESCAPED", null, monsters.dexCount(userId), false);
 		}
 		String location = monsters.fieldCount(userId) < config.fieldMax() ? "FIELD" : "BAG";
@@ -652,7 +653,55 @@ public class MonsterService {
 		return monsters.monster(userId, userMonsterId).map(MonsterRow::name);
 	}
 
-	/** 기록된 교감 수 — 행동({@code PET} · {@code PLAY} · {@code DRAG})별, 모든 몬스터 · 모든 날 (업적, D-102). */
+	/** 호감도가 최대인 몬스터 수 (지금 값) — 업적 "절친" (D-108). */
+	@Transactional(readOnly = true)
+	public int bestFriendCount(long userId) {
+		return monsters.bestFriendCount(userId, config.affectionMax());
+	}
+
+	/** 진화한 몬스터 수 — {@code stage} 1 = 1차 진화 레벨 이상, 2 = 최종 진화 레벨 이상 (업적, D-108). */
+	@Transactional(readOnly = true)
+	public int evolvedCount(long userId, int stage) {
+		return monsters.levelAtLeastCount(userId, config.evolveLevels().get(stage - 1));
+	}
+
+	/** 하루에 쓰다듬기를 받은 서로 다른 몬스터 수의 최댓값 — 히든 업적 (D-108). */
+	@Transactional(readOnly = true)
+	public int maxPetMonstersInDay(long userId) {
+		return monsters.maxPetMonstersInDay(userId);
+	}
+
+	/** 말 건 몬스터 · 날 수 — 업적 "말 걸기 누적" (D-108). */
+	@Transactional(readOnly = true)
+	public int talkDayCount(long userId) {
+		return monsters.talkDayCount(userId);
+	}
+
+	/** 종을 모두 가진 카테고리 수 — 업적 (D-108). */
+	@Transactional(readOnly = true)
+	public int completedCategoryCount(long userId) {
+		return monsters.completedCategoryCount(userId);
+	}
+
+	/** 탐색 기록 수 — 업적 (D-108). */
+	@Transactional(readOnly = true)
+	public int exploreCount(long userId) {
+		return monsters.exploreCount(userId);
+	}
+
+	/** 꽝 기록 수 — 업적 "풀숲 단골" (D-108). */
+	@Transactional(readOnly = true)
+	public int missCount(long userId) {
+		return monsters.exploreResultCount(userId, "MISS");
+	}
+
+	/** 포획에 실패해 놓친 수 — 업적 "아쉬운 이별" (D-108). */
+	@Transactional(readOnly = true)
+	public int escapedCount(long userId) {
+		return monsters.escapedCount(userId);
+	}
+
+	/** 기록된 교감 수 — 행동({@code PET} · {@code PLAY} · {@code DRAG} · {@code FEED})별, 모든 몬스터 · 모든 날 (업적, D-102). */
 	@Transactional(readOnly = true)
 	public int affectionCount(long userId, String action) {
 		return monsters.affectionCount(userId, action);
