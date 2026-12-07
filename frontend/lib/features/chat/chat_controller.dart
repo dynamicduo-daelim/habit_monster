@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 
 import '../../core/api/api_exception.dart';
 import '../../core/constants/economy.dart';
+import '../../core/state/chat_history.dart';
 import '../../core/state/game_repository.dart';
 import '../../core/state/game_state.dart';
 import '../../core/state/local_game_repository.dart';
@@ -11,25 +12,10 @@ import '../../data/models.dart';
 import '../../data/results.dart';
 import 'chat_brain.dart';
 
+export '../../core/state/chat_history.dart' show ChatMessage;
+
 /// 대화 단계: 시작 전 · 했어/못 했어 · 수행량 입력 · 확인 카드(말로 답했을 때) · 체크 끝 · 탐색 화면.
 enum ChatStep { idle, yesNo, amount, done, explore }
-
-class ChatMessage {
-  const ChatMessage.bot(this.text, {this.reward, this.levelUp}) : fromBot = true;
-  const ChatMessage.me(this.text)
-      : fromBot = false,
-        reward = null,
-        levelUp = null;
-
-  final bool fromBot;
-  final String text;
-
-  /// 보상 칩 (예: 성실도 +20 · +20G).
-  final String? reward;
-
-  /// 카테고리 레벨업 칩.
-  final String? levelUp;
-}
 
 /// 습관 체크 대화의 흐름. 활성 습관 전부(최대 [Economy.maxActiveHabits]개)를 차례로 묻고,
 /// 답은 확정 전까지 여기에만 임시로 두었다가 마지막에 한 번에 확정한다 (하루 1번, DB Q-4).
@@ -41,7 +27,13 @@ class ChatController extends ChangeNotifier {
     GameRepository? repository,
     this.brain = const ScriptedChatBrain(),
     this.timerMinutes,
-  }) : repository = repository ?? LocalGameRepository(state);
+    this.history,
+  }) : repository = repository ?? LocalGameRepository(state) {
+    _loadHistory();
+  }
+
+  /// 지난 대화를 남기는 곳. 없으면 남기지 않는다.
+  final ChatHistory? history;
 
   /// 오늘 공부 타이머로 잰 분 (습관 id → 분). 있으면 그 습관을 물을 때 미리 채운다.
   final int Function(String habitId)? timerMinutes;
@@ -54,6 +46,11 @@ class ChatController extends ChangeNotifier {
   final ChatBrain brain;
 
   final List<ChatMessage> messages = [];
+
+  /// 지난 대화 (보기만 한다 — AI에 보내는 문맥 · 체크 흐름에는 [messages]만 쓴다).
+  final List<ChatMessage> past = [];
+  bool _historyReady = false;
+  int _savedCount = 0;
   ChatStep step = ChatStep.idle;
   int _habitIndex = 0;
 
@@ -106,7 +103,33 @@ class ChatController extends ChangeNotifier {
   String? hiddenMonsterUid;
 
   void _notify() {
+    _remember();
     if (!_disposed) notifyListeners();
+  }
+
+  Future<void> _loadHistory() async {
+    final old = await history?.load();
+    if (old == null) return; // 못 읽었으면 덮어쓰지 않는다
+    past.insertAll(0, old);
+    _historyReady = true;
+    _notify();
+  }
+
+  /// 내가 한 번이라도 말한(누른) 대화인지 — 인사 · 질문만 있는 대화는 남기지 않는다.
+  bool get _spoke => messages.any((m) => !m.fromBot);
+
+  /// 말한 몬스터를 적어 두고, 새 줄이 생겼으면 저장한다.
+  void _remember() {
+    final p = partner;
+    for (final m in messages) {
+      if (m.fromBot && m.speciesId == null) {
+        m.speciesId = p?.speciesId;
+        m.level = p?.level;
+      }
+    }
+    if (!_historyReady || !_spoke || messages.length == _savedCount) return;
+    _savedCount = messages.length;
+    history!.save([...past, ...messages]);
   }
 
   /// 몬스터가 "입력 중"(점 세 개)을 보여 주는 최소 시간 — 대답이 바로 와도 메신저처럼 잠깐 쓰는 척 (11-26 사용자).
@@ -129,7 +152,10 @@ class ChatController extends ChangeNotifier {
 
   /// 대화를 처음부터 (대화 상대가 바뀌었을 때). 오늘 이미 확정했으면 묻지 않고 탐색으로.
   Future<void> start() async {
+    // 처음부터 다시 해도 방금까지 한 대화는 지난 대화로 남긴다
+    if (history != null && _spoke) past.addAll(messages);
     messages.clear();
+    _savedCount = 0;
     encounter = null;
     _answers.clear();
     _rechecking = false;
@@ -243,7 +269,7 @@ class ChatController extends ChangeNotifier {
       _notify();
       return;
     }
-    messages.add(const ChatMessage.bot("음… 잘 못 알아들었어. '30분 했어'나 '못 했어'처럼 말해 줄래?"));
+    messages.add(ChatMessage.bot("음… 잘 못 알아들었어. '30분 했어'나 '못 했어'처럼 말해 줄래?"));
     _notify();
   }
 
@@ -372,6 +398,7 @@ class ChatController extends ChangeNotifier {
     hiddenMonsterUid = r.monster?.uid;
     _notify();
     if (r.caught) messages.add(ChatMessage.bot(await brain.catchReport(r)));
+    _notify();
     return r;
   }
 

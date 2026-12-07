@@ -16,6 +16,7 @@
 - `core/theme/app_colors.dart` 색 토큰, `core/constants/app_assets.dart` 이미지 경로, `economy.dart` 수치
 - `core/widgets/pixel_widgets.dart` PixelPanel · PixelButton · CoinChip · BallChip · PixelImage
 - `core/widgets/sprite_sheet.dart` 박사 스프라이트 재생 (6×6 시트, 프레임 208×380)
+- `core/state/chat_history.dart` 챗봇 말풍선 `ChatMessage` + 지난 대화 저장(휴대폰, 계정별 30일, D-114)
 - `core/state/game_state.dart` GameState(ChangeNotifier) + GameScope
 - `data/models.dart`, `data/catalog.dart` 카테고리 · 도감 · 상점 · 대사
 - `core/widgets/pixel_icon.dart` 시안의 픽셀 SVG path를 그리는 PixelIcon (path 데이터는 `data/pixel_icons.dart`)
