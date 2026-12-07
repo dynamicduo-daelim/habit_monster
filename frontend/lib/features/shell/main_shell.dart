@@ -94,6 +94,15 @@ class MainShellState extends State<MainShell> {
     setState(() => hidden ? _topBarHidden.add(tab) : _topBarHidden.remove(tab));
   }
 
+  /// 아래 탭 줄까지 숨긴 탭 (공부 타이머 집중 모드, 12-07). 상단 바도 같이 숨긴다.
+  final Set<int> _focusMode = {};
+
+  /// [tab] 안의 화면이 위 · 아래 바를 모두 숨기거나(true) 되돌린다(false) — 타이머 집중 모드.
+  void setFocusMode(int tab, bool on) {
+    if (_focusMode.contains(tab) == on || !mounted) return;
+    setState(() => on ? _focusMode.add(tab) : _focusMode.remove(tab));
+  }
+
   /// [tab] 안의 화면이 곡을 바꾸거나(track) 되돌린다(null). 그 탭이 보일 때만 들린다.
   void setMusicOverride(int tab, BgmTrack? track) {
     if (_musicOverrides[tab] == track) return;
@@ -319,7 +328,8 @@ class MainShellState extends State<MainShell> {
   Widget _scaffold(BuildContext context) {
     // 챗봇에서 자판이 올라오면 상단 바를 숨겨 대화가 보이게 한다 (11-12).
     final keyboardOpen = MediaQuery.viewInsetsOf(context).bottom > 0;
-    final hideTopBar = _topBarHidden.contains(_tab) || (_tab == MainShell.chatTab && keyboardOpen);
+    final focus = _focusMode.contains(_tab);
+    final hideTopBar = focus || _topBarHidden.contains(_tab) || (_tab == MainShell.chatTab && keyboardOpen);
     // 홈(시안 C2, 12-02): 어두운 띠 없이 필드 장면 위에 날짜 · 골드 · 성실볼이 뜬다
     final overlayTop = !hideTopBar && _tab == MainShell.todayTab;
     return Scaffold(
@@ -365,7 +375,7 @@ class MainShellState extends State<MainShell> {
           ],
         ),
       ),
-      bottomNavigationBar: Container(
+      bottomNavigationBar: focus ? null : Container(
         padding: const EdgeInsets.fromLTRB(8, 6, 8, 4),
         decoration: const BoxDecoration(
           color: AppColors.nightDeep,

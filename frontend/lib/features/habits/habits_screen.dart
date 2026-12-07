@@ -1,3 +1,4 @@
+import 'dart:ui' show ImageFilter;
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
@@ -37,6 +38,15 @@ class HabitsScreen extends StatefulWidget {
 class _HabitsScreenState extends State<HabitsScreen> {
   late final math.Random _rng = widget.random ?? math.Random();
   String? _uid; // 홈에 나온 루틴몬
+
+  /// 판을 올리면 필드 장면은 제자리에 있고(고정), 판만 위로 올라와 덮는다. 장면은 그만큼 살짝 흐려진다 (12-07).
+  final _scroll = ScrollController();
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
 
   /// 장면 높이 · 흰 판이 장면을 덮기 시작하는 곳 (시안 C2).
   static const double _sceneH = 360; // 상단 바가 장면 위에 뜨므로 시안 C2처럼 크게 (12-02)
@@ -81,15 +91,29 @@ class _HabitsScreenState extends State<HabitsScreen> {
     final toChat = shell == null ? null : () => shell.goTab(MainShell.chatTab);
     return LayoutBuilder(builder: (context, box) {
       return SingleChildScrollView(
+        controller: _scroll,
+        // 끝에서 더 당겨지지 않게 (12-07 사용자) — iOS 기본 튕김 대신 딱 멈춤
+        physics: const ClampingScrollPhysics(),
         child: ConstrainedBox(
           constraints: BoxConstraints(minHeight: box.maxHeight),
           child: Stack(
             children: [
-              Positioned(
-                left: 0,
-                right: 0,
-                top: 0,
-                child: HomeScene(
+              // 필드 장면: 스크롤한 만큼 거꾸로 옮겨 화면에 고정, 판이 올라온 만큼 흐리게 (최대 6)
+              AnimatedBuilder(
+                animation: _scroll,
+                builder: (context, child) {
+                  final off = _scroll.hasClients ? _scroll.offset.clamp(0.0, _sheetTop) : 0.0;
+                  final blur = 6 * off / _sheetTop;
+                  return Transform.translate(
+                    offset: Offset(0, off),
+                    child: blur < 0.2
+                        ? child
+                        : ClipRect(child: ImageFiltered(imageFilter: ImageFilter.blur(sigmaX: blur, sigmaY: blur), child: child)),
+                  );
+                },
+                child: SizedBox(
+                  width: box.maxWidth,
+                  child: HomeScene(
                   height: _sceneH,
                   monsterAsset: asset,
                   line: mon == null ? null : _line(s),
@@ -98,12 +122,14 @@ class _HabitsScreenState extends State<HabitsScreen> {
                   animate: widget.active && TickerMode.valuesOf(context).enabled,
                   bubbleTop: 84,
                 ),
+                ),
               ),
               // 흰 판: 장면 아래쪽을 둥글게 덮는다
               Padding(
                 padding: const EdgeInsets.only(top: _sheetTop),
                 child: Container(
-                  constraints: BoxConstraints(minHeight: math.max(0, box.maxHeight - _sheetTop)),
+                  // 화면 아래 끝까지만 (12-07 "흰 바탕이 너무 길다") — 습관이 많아 넘칠 때만 올라가며 장면을 덮는다
+                  constraints: BoxConstraints(minHeight: (box.maxHeight - _sheetTop).clamp(0.0, double.infinity)),
                   padding: const EdgeInsets.fromLTRB(20, 22, 20, 24),
                   decoration: const BoxDecoration(
                     color: AppColors.homePanel,
@@ -271,7 +297,7 @@ class _ScoreTrack extends StatelessWidget {
   }
 }
 
-/// 습관 한 줄: 아이콘 · 이름 · 하루 목표, 오른쪽에 오늘 상태 아이콘(빈 칸 = 미체크, 초록 체크 = 했음, 회색 체크 = 반영 안 됨).
+/// 습관 한 줄: 왼쪽 오늘 상태 말풍선 · 이름 · 하루 목표 · 분야 아이콘. 누르면 챗봇으로 (12-07).
 class HabitRow extends StatelessWidget {
   const HabitRow({super.key, required this.s, required this.habit, required this.counted});
   final GameState s;
@@ -311,9 +337,15 @@ class HabitRow extends StatelessWidget {
       _CheckState.missed => '못 함',
       _CheckState.notCounted => '반영 안 됨',
     };
+    // 줄을 누르면 챗봇으로 — 체크는 챗봇과 이야기하면서 한다 (12-07 사용자)
+    final shell = MainShell.maybeOf(context);
     return Semantics(
+      button: shell != null,
       label: '${habit.name}, $goal, $label${note != null && st == _CheckState.done ? ' $note' : ''}',
       excludeSemantics: true,
+      child: GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: shell == null ? null : () => shell.goTab(MainShell.chatTab),
       child: Container(
         constraints: const BoxConstraints(minHeight: 60),
         padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 8),
@@ -321,7 +353,7 @@ class HabitRow extends StatelessWidget {
         decoration: isNew ? BoxDecoration(color: AppColors.butter.withValues(alpha: 0.45), borderRadius: BorderRadius.circular(14)) : null,
         child: Row(
           children: [
-            _CheckBox(state: st, tilt: habit.id.hashCode.isEven),
+            _TalkMark(state: st, tilt: habit.id.hashCode.isEven),
             const SizedBox(width: 14),
             Expanded(
               child: Column(
@@ -374,15 +406,18 @@ class HabitRow extends StatelessWidget {
           ],
         ),
       ),
+      ),
     );
   }
 }
 
 enum _CheckState { todo, done, missed, notCounted }
 
-/// 오늘 상태 체크칸 (34px, 흰 판 위 — 11-27): 빈 칸 · 보라 체크(살짝 기울어짐) · 주황 X · 회색 체크.
-class _CheckBox extends StatelessWidget {
-  const _CheckBox({required this.state, this.tilt = false});
+/// 오늘 상태 표시 (12-07, 사용자 "체크 말고 대화를 끝냈다 싶은 아이콘") — 말풍선 모양 34px.
+/// 아직: 빈 말풍선 안에 점 세 개(…, 할 말이 남음) · 했음: 보라로 채운 말풍선 + 흰 하트(이야기 끝, 살짝 기울어짐)
+/// · 못 함: 주황 말풍선 + … · 반영 안 됨: 회색 말풍선 + 하트.
+class _TalkMark extends StatelessWidget {
+  const _TalkMark({required this.state, this.tilt = false});
   final _CheckState state;
 
   /// 다 한 칸을 기울이는 방향 (줄마다 번갈아 — 손으로 찍은 느낌).
@@ -390,28 +425,70 @@ class _CheckBox extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final (Color bg, Color line, String? path, Color ink) = switch (state) {
-      _CheckState.todo => (AppColors.white, AppColors.sheetCheckLine, null, AppColors.ink),
-      _CheckState.done => (AppColors.purple, AppColors.purpleDeep, PixelIcons.checkStroke, AppColors.white),
-      _CheckState.missed => (AppColors.orange, AppColors.purpleDeep, 'M4 4l8 8 M12 4l-8 8', AppColors.white),
-      _CheckState.notCounted => (AppColors.sheetTrack, AppColors.sheetCheckLine, PixelIcons.checkStroke, AppColors.sheetMuted),
+    final (Color fill, Color line, Color ink, bool heart) = switch (state) {
+      _CheckState.todo => (AppColors.white, AppColors.sheetCheckLine, AppColors.sheetCheckLine, false),
+      _CheckState.done => (AppColors.purple, AppColors.purpleDeep, AppColors.white, true),
+      _CheckState.missed => (AppColors.orange, AppColors.purpleDeep, AppColors.white, false),
+      _CheckState.notCounted => (AppColors.sheetTrack, AppColors.sheetCheckLine, AppColors.sheetMuted, true),
     };
     return AnimatedRotation(
-      turns: state == _CheckState.done ? (tilt ? 0.017 : -0.017) : 0,
+      turns: state == _CheckState.done ? (tilt ? 0.02 : -0.02) : 0,
       duration: const Duration(milliseconds: 300),
       curve: Curves.easeOutBack,
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 250),
-        width: 34,
+      child: SizedBox(
+        width: 36,
         height: 34,
-        alignment: Alignment.center,
-        decoration: BoxDecoration(
-          color: bg,
-          borderRadius: BorderRadius.circular(11),
-          border: Border.all(color: line, width: 3),
+        child: CustomPaint(
+          painter: _BubblePainter(fill: fill, line: line),
+          child: Padding(
+            padding: const EdgeInsets.only(bottom: 6), // 꼬리만큼 위로
+            child: Center(
+              child: heart
+                  ? Icon(Icons.favorite, size: 13, color: ink)
+                  : Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        for (var i = 0; i < 3; i++) ...[
+                          if (i > 0) const SizedBox(width: 3),
+                          Container(width: 4, height: 4, decoration: BoxDecoration(color: ink, shape: BoxShape.circle)),
+                        ],
+                      ],
+                    ),
+            ),
+          ),
         ),
-        child: path == null ? null : PixelIcon(layers: [PixelLayer(path, ink)], size: 16, strokeWidth: 3.5),
       ),
     );
   }
+}
+
+/// 둥근 말풍선 + 왼쪽 아래 꼬리.
+class _BubblePainter extends CustomPainter {
+  const _BubblePainter({required this.fill, required this.line});
+  final Color fill;
+  final Color line;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    const w = 2.5;
+    final body = RRect.fromRectAndRadius(
+        Rect.fromLTWH(w / 2, w / 2, size.width - w, size.height - 7 - w / 2), const Radius.circular(11));
+    final tail = Path()
+      ..moveTo(8, size.height - 9)
+      ..lineTo(7, size.height - w / 2)
+      ..lineTo(17, size.height - 9)
+      ..close();
+    final shape = Path.combine(PathOperation.union, Path()..addRRect(body), tail);
+    canvas.drawPath(shape, Paint()..color = fill);
+    canvas.drawPath(
+        shape,
+        Paint()
+          ..color = line
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = w
+          ..strokeJoin = StrokeJoin.round);
+  }
+
+  @override
+  bool shouldRepaint(_BubblePainter old) => old.fill != fill || old.line != line;
 }
