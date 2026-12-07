@@ -242,7 +242,7 @@ class ChatController extends ChangeNotifier {
       final m = state.measureOf(asking);
       messages.add(ChatMessage.bot(m.isOX
           ? "'했어'나 '못 했어'로 말해 줄래?"
-          : "숫자와 단위로 알려줄래? (예: ${formatNum(asking.target)}${m.unit} 했어 / 못 했어)"));
+          : '숫자와 단위로 알려줄래? (예: ${formatNum(asking.target)}${m.unit} 했어 / 못 했어)'));
       step = m.isOX ? ChatStep.yesNo : ChatStep.amount;
       _notify();
       return;
