@@ -27,6 +27,7 @@ class _FakeAiRepo extends LocalGameRepository {
   _FakeAiRepo(super.state, this.reply);
   final InterpretResult? Function(String message) reply;
   final calls = <(String, List<(String, String)>, String?)>[];
+  final askedAgain = <Set<String>>[];
 
   @override
   Future<InterpretResult?> interpret({
@@ -34,7 +35,9 @@ class _FakeAiRepo extends LocalGameRepository {
     required List<(String, String)> history,
     required Map<String, double> draft,
     String? askingHabitId,
+    Set<String> askedAgainHabitIds = const {},
   }) async {
+    askedAgain.add({...askedAgainHabitIds});
     calls.add((message, history, askingHabitId));
     return reply(message);
   }
@@ -111,6 +114,25 @@ void main() {
       await c.sendValue(2);
       expect(s.checkedInToday, isTrue);
       expect(s.todayRecords, {'h1': 30.0, 'h2': 60.0, 'h3': 2.0});
+    });
+
+    test('한 번 되물은 습관은 서버에 알리고, 또 못 알아들으면 같은 질문 대신 말하는 법을 알려 준다 (12-08)', () async {
+      final s = GameState.sample(gold: 1240, balls: 1);
+      final repo = _FakeAiRepo(
+        s,
+        (m) => m == '했어'
+            ? const InterpretResult(reply: '오!', answers: {}, askAgainHabitId: 'h1', askAgainQuestion: '몇 분 했어?')
+            : const InterpretResult(reply: '그렇구나', answers: {}),
+      );
+      final c = ChatController(state: s, repository: repo);
+      await c.start();
+      await c.sendText('했어');
+      await c.sendText('두 컵');
+      expect(repo.askedAgain, [<String>{}, {'h1'}]);
+      expect(c.currentHabit!.id, 'h1');
+      expect(c.step, ChatStep.amount);
+      expect(c.messages.last.text, contains('숫자와 단위'));
+      expect(c.messages.where((m) => m.text.contains('오늘 했어?')), hasLength(1));
     });
 
     test('위기 신호(safety)면 다음 습관으로 넘어가지 않는다', () async {

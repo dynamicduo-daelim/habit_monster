@@ -20,6 +20,7 @@ class _SpyRepository extends LocalGameRepository {
     required List<(String, String)> history,
     required Map<String, double> draft,
     String? askingHabitId,
+    Set<String> askedAgainHabitIds = const {},
   }) {
     sentHistory.addAll([for (final h in history) h.$2]);
     return super.interpret(message: message, history: history, draft: draft, askingHabitId: askingHabitId);

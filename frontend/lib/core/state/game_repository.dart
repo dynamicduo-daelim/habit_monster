@@ -107,6 +107,7 @@ abstract class GameRepository {
     required List<(String, String)> history,
     required Map<String, double> draft,
     String? askingHabitId,
+    Set<String> askedAgainHabitIds = const {},
   });
 
   /// 오늘 체크인(또는 다시 체크) 뒤 챗봇이 할 한 줄 (서버: `POST /checkins/today/dialogue`, 결정 D-64).

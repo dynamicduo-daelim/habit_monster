@@ -57,6 +57,9 @@ class ChatController extends ChangeNotifier {
   /// 확정 전 임시 답 (습관 id → 값).
   final Map<String, double> _answers = {};
 
+  /// 이번 대화에서 서버가 이미 한 번 되물은 습관 (서버는 여기 있는 습관을 또 되묻지 않는다, API 명세).
+  final Set<String> _askedAgain = {};
+
   /// 확정한 기록을 고치려고 다시 묻는 중 ([recheck]).
   bool _rechecking = false;
 
@@ -158,6 +161,7 @@ class ChatController extends ChangeNotifier {
     _savedCount = 0;
     encounter = null;
     _answers.clear();
+    _askedAgain.clear();
     _rechecking = false;
     final p = partner;
     final sp = p == null ? null : Catalog.speciesById(p.speciesId);
@@ -209,6 +213,7 @@ class ChatController extends ChangeNotifier {
           history: history,
           draft: Map.of(_answers),
           askingHabitId: asking?.id,
+          askedAgainHabitIds: Set.of(_askedAgain),
         )));
     if (r == null || (!r.fromAi && r.answers.isEmpty)) {
       // AI 실패(대본형): 서버의 "다시 말해 줄래?"는 보이지 않고 앱이 직접 읽는다 — 둘 다 보이면 질문이 겹쳤다 (11-26).
@@ -231,6 +236,17 @@ class ChatController extends ChangeNotifier {
       if (_habits.any((h) => h.id == e.key)) _answers[e.key] = e.value;
     }
     final again = r.askAgainHabitId;
+    if (again != null) _askedAgain.add(again);
+    // 한 번 되물었는데도 알아듣지 못했다: 같은 질문을 되풀이하지 않고 말하는 법을 알려 준다 (12-08)
+    if (again == null && r.answers.isEmpty && asking != null && _askedAgain.contains(asking.id)) {
+      final m = state.measureOf(asking);
+      messages.add(ChatMessage.bot(m.isOX
+          ? "'했어'나 '못 했어'로 말해 줄래?"
+          : "숫자와 단위로 알려줄래? (예: ${formatNum(asking.target)}${m.unit} 했어 / 못 했어)"));
+      step = m.isOX ? ChatStep.yesNo : ChatStep.amount;
+      _notify();
+      return;
+    }
     final i = again == null ? -1 : _habits.indexWhere((h) => h.id == again);
     if (i >= 0 && !_answers.containsKey(again)) {
       _habitIndex = i;
@@ -321,6 +337,7 @@ class ChatController extends ChangeNotifier {
     if (!state.checkedInToday || step != ChatStep.done || busy) return;
     _rechecking = true;
     _answers.clear();
+    _askedAgain.clear();
     messages.add(ChatMessage.bot(await _think(brain.recheckIntro())));
     await _ask(0);
   }
@@ -473,7 +490,7 @@ const _sino = {'일': 1, '이': 2, '삼': 3, '사': 4, '오': 5, '육': 6, '칠'
 /// 숫자 하나: 아라비아 숫자 · 고유어("한" · "스물다섯") · 한자어("삼십" · "이십오").
 const _numWord = r'(\d+(?:\.\d+)?|(?:열|스물|스무|서른|마흔|쉰|예순)(?:하나|다섯|여섯|일곱|여덟|아홉|한|두|세|네)?'
     r'|하나|다섯|여섯|일곱|여덟|아홉|한|두|세|석|네|넉|[일이삼사오육칠팔구십백]+)';
-const _unitWord = r'(시간|분|번|회|개|잔|리터|L|l|점|쪽|페이지|권|장|세트|바퀴|킬로|km|보|걸음|초)';
+const _unitWord = r'(시간|분|번|회|개|잔|컵|리터|L|l|점|쪽|페이지|권|장|세트|바퀴|킬로|km|보|걸음|초)';
 final _amountRe = RegExp(_numWord + r'\s*' + _unitWord + r'(\s*반)?');
 
 double? _koNumber(String w) {
