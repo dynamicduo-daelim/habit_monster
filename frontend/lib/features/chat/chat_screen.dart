@@ -56,6 +56,9 @@ class _ChatScreenState extends State<ChatScreen> {
   /// 0 = 채팅방, 1 = 공부 타이머 (머리글 아이콘으로 들어감).
   int _pane = 0;
 
+  /// 셸에 알린 집중 모드 (위 · 아래 바 숨김).
+  bool _focusMode = false;
+
   /// 앱 전체 타이머 (없으면 이 화면만의 타이머 — 위젯 테스트).
   late StudyTimer _timer;
   StudyTimer? _ownTimer;
@@ -166,43 +169,6 @@ class _ChatScreenState extends State<ChatScreen> {
     await _c!.sendText(t);
   }
 
-  /// 공부 타이머 화면 위 막대: ◀ 채팅방으로 · 제목.
-  Widget _timerHeader() {
-    return Container(
-      padding: const EdgeInsets.fromLTRB(10, 8, 12, 8),
-      decoration: const BoxDecoration(
-        color: AppColors.nightPanel,
-        border: Border(bottom: BorderSide(color: AppColors.nightLine, width: 3)),
-      ),
-      child: Row(
-        children: [
-          Semantics(
-            button: true,
-            label: '채팅방으로',
-            excludeSemantics: true,
-            child: GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              onTap: () => setState(() => _pane = 0),
-              child: Container(
-                width: 44,
-                height: 44,
-                alignment: Alignment.center,
-                decoration: BoxDecoration(
-                  color: AppColors.nightRaised,
-                  borderRadius: BorderRadius.circular(10),
-                  border: Border.all(color: AppColors.nightLine2, width: 2),
-                ),
-                child: const Text('◀', style: TextStyle(fontSize: 14, color: AppColors.text)),
-              ),
-            ),
-          ),
-          const SizedBox(width: 12),
-          const Text('공부 타이머', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: AppColors.text)),
-        ],
-      ),
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
     final s = GameScope.of(context);
@@ -231,12 +197,19 @@ class _ChatScreenState extends State<ChatScreen> {
         WidgetsBinding.instance.addPostFrameCallback((_) => c.start());
       }
     }
+    // 타이머 집중 모드 (12-07): 타이머가 열려 있으면 셸의 위 · 아래 바를 숨긴다.
+    final focusMode = _pane == 1 && !exploring;
+    if (focusMode != _focusMode) {
+      _focusMode = focusMode;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) MainShell.maybeOf(context)?.setFocusMode(MainShell.chatTab, focusMode);
+      });
+    }
     final keyboard = widget.keyboardOpen ?? MediaQuery.viewInsetsOf(context).bottom > 0;
     return Stack(
       children: [
         Column(
           children: [
-            if (_pane == 1 && c.step != ChatStep.explore) _timerHeader(),
             if (_pane == 1 && c.step != ChatStep.explore)
               Expanded(
                 child: StudyTimerView(
@@ -248,6 +221,7 @@ class _ChatScreenState extends State<ChatScreen> {
                     }
                   },
                   onGoChat: () => setState(() => _pane = 0),
+                  onClose: () => setState(() => _pane = 0),
                   onPreview: (track) {
                     _previewTimer?.cancel();
                     setState(() => _preview = track);

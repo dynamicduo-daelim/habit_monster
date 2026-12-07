@@ -2,7 +2,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:habit_monster/core/state/game_state.dart';
 import 'package:habit_monster/features/habits/habits_screen.dart';
+import 'package:habit_monster/features/chat/chat_screen.dart';
 import 'package:habit_monster/features/home/habit_manage_screen.dart';
+import 'package:habit_monster/features/shell/main_shell.dart';
 
 import 'game_harness.dart';
 
@@ -46,5 +48,18 @@ void main() {
     await tester.pump(const Duration(milliseconds: 600)); // 새 습관 화면 장면은 계속 움직여서 settle 대신
     expect(find.byType(HabitManageScreen), findsOneWidget);
     expect(find.text('어떤 습관 해 볼까?'), findsOneWidget);
+  });
+
+  testWidgets('습관 줄을 누르면 챗봇 탭으로 (12-07)', (tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(withGame(GameState.sample(gold: 1240, balls: 1), const MaterialApp(home: MainShell())));
+    await tester.pump();
+    expect(tester.widget<ChatScreen>(find.byType(ChatScreen, skipOffstage: false)).active, isFalse);
+    await tester.tap(find.text('아침 러닝'));
+    await tester.pump();
+    expect(tester.widget<ChatScreen>(find.byType(ChatScreen, skipOffstage: false)).active, isTrue);
+    await tester.pump(const Duration(seconds: 10));
   });
 }
