@@ -26,6 +26,7 @@ import '../../core/state/unlocks.dart';
 import '../gift/gift_box_screen.dart';
 import 'monster_overlay.dart';
 import 'purchase_popups.dart';
+import 'quest_sheet.dart';
 import 'quest_tab.dart';
 import 'shop_overlay.dart';
 import 'surprise_popup.dart';
@@ -123,8 +124,11 @@ class _HomeScreenState extends State<HomeScreen> {
   String? _alertUid;
   bool _surpriseBusy = false;
 
-  /// 가방을 처음 열 탭 (0 아이템, 1 몬스터, 2 퀘스트).
+  /// 가방을 처음 열 탭 (0 아이템, 1 몬스터).
   int _bagTab = 0;
+
+  /// 필드 아래 퀘스트 바텀시트 (가기 ▶ · 창을 닫을 때 접는다).
+  final _questSheet = GlobalKey<QuestSheetState>();
 
   /// 퀘스트를 조회해 새 깜짝이 있으면: 몬스터 옆 `!` → 한 줄 알림 → 팝업. 같은 날 같은 퀘스트는 한 번만 (기기에 기억).
   /// 서버가 푸시를 주지 않아서, 홈이 보일 때마다 조회로 알아챈다.
@@ -304,7 +308,7 @@ class _HomeScreenState extends State<HomeScreen> {
     const monH = MonsterSpecies.fieldBox + labelH;
     final minX = leftGap, maxX = max(minX, w - columnW - rightGap);
     final minY = max(fieldBarBottom, grassPx - MonsterSpecies.fieldBox + 6);
-    final maxY = max(minY, h - 12 - monH); // 바텀시트를 뺐다 — 습관은 첫 화면 "오늘" 탭에 (11-26, D-99)
+    final maxY = max(minY, h - QuestSheet.closedHeight - 8 - monH); // 접힌 퀘스트 시트 위에서만 (12-07)
     var px = (x / 100 * w).clamp(minX, maxX), py = (y / 100 * h).clamp(minY, maxY);
 
     // 버튼 영역과 겹치면 왼쪽으로 비키거나 아래로 내려가기 중 덜 움직이는 쪽
@@ -650,7 +654,6 @@ class _HomeScreenState extends State<HomeScreen> {
                     icon: PixelIcons.fieldBag,
                     labelColor: AppColors.text,
                     bob: iconUp ? 0 : -_iconBob,
-                    badge: !s.surpriseSeen && s.surprise != null, // 안 본 깜짝 퀘스트 — 점만
                     onTap: () => setState(() {
                       _bagTab = 0;
                       _overlay = HomeOverlayKind.bag;
@@ -729,6 +732,13 @@ class _HomeScreenState extends State<HomeScreen> {
                 ),
               ),
             ),
+            // 퀘스트 바텀시트 (12-07): 가방 퀘스트 탭 대신 필드 아래에
+            Positioned(
+              left: 0,
+              right: 0,
+              bottom: 0,
+              child: QuestSheet(key: _questSheet, openHeight: box.maxHeight * 0.66, onGo: _goQuest),
+            ),
             if (_overlay == HomeOverlayKind.shop)
               Positioned.fill(
                 child: ShopOverlay(
@@ -743,7 +753,6 @@ class _HomeScreenState extends State<HomeScreen> {
                 child: BagOverlay(
                   key: ValueKey('bag$_bagTab'),
                   initialTab: _bagTab,
-                  onQuestGo: _goQuest,
                   onClose: _close,
                   onUse: _useFromBag,
                   onShop: _openShop,

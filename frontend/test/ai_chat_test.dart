@@ -333,6 +333,8 @@ void main() {
       await tester.pump();
       expect(find.byType(StudyTimerView), findsOneWidget);
       expect(find.text('집중 타이머'), findsOneWidget); // 타이머 화면 제목
+      await tester.pump(); // 집중 모드: 위 · 아래 바가 사라진다 (12-07)
+      expect(find.text('챗봇'), findsNothing);
       // 내리지 않아도 시작 버튼까지 한 화면에 (11-02)
       expect(find.descendant(of: find.byType(StudyTimerView), matching: find.byType(ListView)), findsNothing);
       expect(find.text('25:00'), findsOneWidget);
@@ -381,7 +383,7 @@ void main() {
       expect(find.text('30:00'), findsOneWidget);
 
       // 처음엔 대화 상대 한 마리 → 한 마리 더
-      await tester.tap(find.text('바꾸기'));
+      await tester.tap(find.bySemanticsLabel('함께할 친구 바꾸기'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 400));
       expect(find.text('내 루틴몬'), findsOneWidget);

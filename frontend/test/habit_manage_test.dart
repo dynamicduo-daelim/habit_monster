@@ -129,7 +129,7 @@ void main() {
     await tapAndSettle(tester, find.text('내 습관 3/5 ›'));
     expect(find.text('내 습관'), findsOneWidget);
     expect(find.text('3 / 5'), findsOneWidget);
-    expect(find.text('+ 빈 자리'), findsNWidgets(2));
+    expect(find.text('빈 자리'), findsNWidgets(2));
 
     await tapAndSettle(tester, find.bySemanticsLabel('아침 러닝 그만두기'));
     expect(find.text("'아침 러닝' 습관을 그만둘까요?"), findsOneWidget);
@@ -161,7 +161,7 @@ void main() {
     expect(find.text('5 / 5'), findsOneWidget); // 꽉 찼으면 아이콘이 목록을 연다
     expect(find.text('새 습관'), findsNothing);
     expect(find.textContaining('습관이 꽉 찼어요'), findsOneWidget);
-    expect(find.text('+ 빈 자리'), findsNothing);
+    expect(find.text('빈 자리'), findsNothing);
     await tester.pump(const Duration(seconds: 7));
   });
 }

@@ -22,7 +22,7 @@ enum _Mood { idle, focus, rest, paused, done }
 /// 집중하는 동안엔 배경음악 대신 공부 소리가 난다 (셸이 [StudySound.track]을 튼다).
 /// 끝내면 집중한 분만 오늘 그 습관에 쌓이고 챗봇 체크인 때 미리 채워 준다. 최대 [StudyTimer.maxMinutes]분이면 저절로 끝난다.
 class StudyTimerView extends StatefulWidget {
-  const StudyTimerView({super.key, required this.timer, this.onSaved, this.onGoChat, this.onPreview});
+  const StudyTimerView({super.key, required this.timer, this.onSaved, this.onGoChat, this.onClose, this.onPreview});
   final StudyTimer timer;
 
   /// 끝내서 기록이 쌓였을 때 (분). 셸이 토스트를 띄운다.
@@ -30,6 +30,9 @@ class StudyTimerView extends StatefulWidget {
 
   /// [챗봇에 기록하러].
   final VoidCallback? onGoChat;
+
+  /// 맨 위 ◀ (채팅방으로).
+  final VoidCallback? onClose;
 
   /// 설정에서 소리를 고르면 잠깐 들려준다.
   final void Function(BgmTrack track)? onPreview;
@@ -124,14 +127,23 @@ class _StudyTimerViewState extends State<StudyTimerView> {
     final s = GameScope.of(context);
     final habits = StudyTimerView.timerHabits(s);
     if (habits.isEmpty) {
-      return const Center(
-        child: Padding(
-          padding: EdgeInsets.all(24),
-          child: Text('시간(분) 습관이 없어요.\n홈 › 습관에서 운동 · 공부 · 명상 시간 습관을 추가하면 타이머를 쓸 수 있어요.',
-              textAlign: TextAlign.center, style: TextStyle(fontSize: 13, height: 1.7, color: AppColors.textMuted)),
-        ),
+      return Column(
+        children: [
+          _topRow(),
+          const Expanded(
+            child: Center(
+              child: Padding(
+                padding: EdgeInsets.all(24),
+                child: Text('시간(분) 습관이 없어요.\n홈 › 습관에서 운동 · 공부 · 명상 시간 습관을 추가하면 타이머를 쓸 수 있어요.',
+                    textAlign: TextAlign.center, style: TextStyle(fontSize: 13, height: 1.7, color: AppColors.textMuted)),
+              ),
+            ),
+          ),
+        ],
       );
     }
+    // 집중 모드 (12-07, 사용자 "타이머에만 집중"): 위 · 아래 바 없이 큰 원 시계 하나 + 버튼만.
+    // 공부방 장면 · 칠판 · 친구 줄은 뺐다. 같이 공부하는 친구는 원 아래 작은 얼굴로, 누르면 바꾼다.
     return AnimatedBuilder(
       animation: t,
       builder: (context, _) {
@@ -140,111 +152,96 @@ class _StudyTimerViewState extends State<StudyTimerView> {
         final habit = habits.firstWhere((h) => h.id == current, orElse: () => habits.first);
         final friends = StudyTimerView.friendsOf(s, t);
         final mood = _mood;
-        Widget room({double? height}) => _StudyRoom(
-              height: height,
-              friends: friends,
-              mood: mood,
-              beat: _beat,
-              tomatoes: t.todayTomatoes() + (t.idle ? 0 : t.sessionTomatoes),
-              rain: t.sound == StudySound.rain && mood == _Mood.focus,
-              bubble: _bubble(mood, friends),
-            );
-        List<Widget> below() => [
-              const SizedBox(height: 12),
-              _blackboard(habit, mood),
-              if (habits.length > 1) ...[
-                const SizedBox(height: 10),
-                _habitChips(habits, habit),
-              ],
-              const SizedBox(height: 12),
-              _buttons(habit, mood),
-            ];
-        // 한 화면에 다 보이게 (11-02, 사용자 "내려야 돼서 불편"): 공부방이 남는 높이를 차지하고 줄어든다.
-        // 화면이 아주 낮아 공부방이 [_StudyRoom.minHeight]보다 작아지면 그때만 스크롤.
-        return LayoutBuilder(builder: (context, box) {
-          final fits = box.maxHeight >= _StudyRoom.minHeight + 300 + (habits.length > 1 ? 46 : 0);
-          const pad = EdgeInsets.fromLTRB(14, 10, 14, 12);
-          if (!fits) {
-            return ListView(padding: pad, children: [
-              _friendsRow(s, friends),
-              const SizedBox(height: 10),
-              room(height: _StudyRoom.minHeight),
-              ...below(),
-            ]);
-          }
-          return Padding(
-            padding: pad,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                _friendsRow(s, friends),
-                const SizedBox(height: 10),
-                Expanded(child: room()),
-                ...below(),
-              ],
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            _topRow(),
+            Expanded(
+              child: LayoutBuilder(builder: (context, box) {
+                final ring = min(box.maxWidth - 72, box.maxHeight - 120).clamp(180.0, 300.0);
+                return SingleChildScrollView(
+                  child: ConstrainedBox(
+                    constraints: BoxConstraints(minHeight: box.maxHeight),
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        _ring(habit, mood, ring),
+                        const SizedBox(height: 18),
+                        _companions(s, friends, mood),
+                        if (habits.length > 1 && t.idle) ...[
+                          const SizedBox(height: 14),
+                          Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 24),
+                            child: _habitChips(habits, habit),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                );
+              }),
             ),
-          );
-        });
+            Padding(
+              padding: EdgeInsets.fromLTRB(20, 8, 20, 16 + MediaQuery.paddingOf(context).bottom),
+              child: _buttons(habit, mood),
+            ),
+          ],
+        );
       },
     );
   }
 
-  /// 말풍선: 5박자(3초)마다 다음 말, 말하는 친구도 돌아가며.
-  (int, String) _bubble(_Mood mood, List<OwnedMonster> friends) {
-    final lines = switch (mood) {
-      _Mood.focus => const ['집중 중!', '집중 집중…', '쉽지 않네…', '거의 다 왔어!', '같이 하니까 좋다!'],
-      _Mood.rest => const ['쉬는 시간~', '기지개 쭉!', '물 한 잔 마시자'],
-      _Mood.paused => const ['잠깐만… 쿨…'],
-      _Mood.idle => const ['같이 해 볼래?'],
-      _Mood.done => ['오늘 ${_doneMinutes ?? 0}분 했어! 최고야!'],
-    };
-    final turn = _beat ~/ 5;
-    return (turn % friends.length.clamp(1, 3), lines[turn % lines.length]);
-  }
-
-  Widget _friendsRow(GameState s, List<OwnedMonster> friends) {
-    return Row(
-      children: [
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Text('함께하는 친구',
-                  style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: AppColors.goldLight)),
-              const SizedBox(height: 6),
-              Row(
-                children: [
-                  for (final m in friends) ...[
-                    _Avatar(m, size: 34),
-                    const SizedBox(width: 6),
-                  ],
-                  Flexible(
-                    child: Text(
-                      friends.map((m) => Catalog.speciesById(m.speciesId).name).join(' · '),
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(fontSize: 12, color: AppColors.purpleSoft),
-                    ),
-                  ),
-                ],
-              ),
-            ],
+  /// 맨 위 한 줄: ◀ 나가기 · 제목 · 설정 톱니.
+  Widget _topRow() {
+    Widget round(Widget child) => Container(
+          width: 44,
+          height: 44,
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            color: AppColors.nightRaised,
+            shape: BoxShape.circle,
+            border: Border.all(color: AppColors.nightLine2, width: 2),
           ),
-        ),
-        SizedBox(
-          width: 72,
-          child: RoundBlockButton(
-            label: '바꾸기',
-            height: 40,
-            fontSize: 12,
-            color: AppColors.gold,
-            onPressed: s.monsters.isEmpty ? null : () => _openFriends(s, friends),
+          child: child,
+        );
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(14, 10, 14, 4),
+      child: Row(
+        children: [
+          Semantics(
+            button: true,
+            label: '채팅방으로',
+            excludeSemantics: true,
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: widget.onClose,
+              child: round(const Text('◀', style: TextStyle(fontSize: 14, color: AppColors.text))),
+            ),
           ),
-        ),
-      ],
+          const Expanded(
+            child: Text('집중 타이머',
+                textAlign: TextAlign.center,
+                style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: AppColors.textMuted)),
+          ),
+          Semantics(
+            button: true,
+            label: '타이머 설정',
+            child: GestureDetector(
+              key: const ValueKey('timer_settings'),
+              onTap: _openSettings,
+              child: round(const PixelIcon(layers: [
+                PixelLayer(PixelIcons.gear, AppColors.textMuted),
+                PixelLayer(PixelIcons.gearHole, AppColors.nightRaised),
+              ], size: 20)),
+            ),
+          ),
+        ],
+      ),
     );
   }
 
-  Widget _blackboard(Habit habit, _Mood mood) {
+  /// 큰 원 시계: 바깥 고리가 이번 단계가 얼마나 지났는지, 가운데 남은 시간.
+  Widget _ring(Habit habit, _Mood mood, double size) {
     final status = switch (mood) {
       _Mood.idle => t.free ? '준비 · 자유' : '준비 · ${t.focusMinutes}분 집중',
       _Mood.focus => t.free ? '집중 중' : '${t.round}번째 집중',
@@ -253,75 +250,81 @@ class _StudyTimerViewState extends State<StudyTimerView> {
       _Mood.done => _doneTomatoes > 0 ? '수고했어! 토마토 $_doneTomatoes개' : '수고했어!',
     };
     final shown = mood == _Mood.done ? Duration(minutes: _doneMinutes ?? 0) : t.display;
-    final setup = '${t.free ? '자유' : '${t.focusMinutes}분 · ${t.breakMinutes}분 쉼'} · ${t.sound.label}';
-    return Container(
-      decoration: BoxDecoration(
-        color: AppColors.chalkboard,
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: AppColors.woodDark, width: 5),
-        boxShadow: const [BoxShadow(color: AppColors.ink, offset: Offset(0, 4))],
-      ),
-      child: Stack(
-        children: [
-          Positioned(
-            left: 10,
-            top: 8,
-            child: Text(setup, style: const TextStyle(fontSize: 11, color: AppColors.chalkSoft)),
-          ),
-          Positioned(
-            right: 6,
-            top: 6,
-            child: Semantics(
-              button: true,
-              label: '타이머 설정',
-              child: GestureDetector(
-                key: const ValueKey('timer_settings'),
-                onTap: _openSettings,
-                child: Container(
-                  width: 36,
-                  height: 36,
-                  alignment: Alignment.center,
-                  decoration: BoxDecoration(
-                    color: AppColors.woodDark,
-                    borderRadius: BorderRadius.circular(10),
-                    border: Border.all(color: AppColors.ink, width: 2),
-                  ),
-                  child: const PixelIcon(layers: [
-                    PixelLayer(PixelIcons.gear, AppColors.cream),
-                    PixelLayer(PixelIcons.gearHole, AppColors.woodDark),
-                  ], size: 20),
-                ),
-              ),
-            ),
-          ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(14, 30, 14, 10),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(status, style: const TextStyle(fontSize: 13, color: AppColors.goldLight)),
-                const SizedBox(height: 2),
-                Text(
+    final total = (t.phase == StudyPhase.rest ? t.breakMinutes : t.focusMinutes) * 60;
+    final progress = switch (mood) {
+      _Mood.idle => 0.0,
+      _Mood.done => 1.0,
+      _ => t.free ? (t.elapsed.inSeconds % 3600) / 3600 : 1 - t.display.inSeconds / max(total, 1),
+    };
+    final color = mood == _Mood.rest ? AppColors.sky : AppColors.gold;
+    return SizedBox(
+      width: size,
+      height: size,
+      child: CustomPaint(
+        painter: _RingPainter(progress: progress.clamp(0.0, 1.0), color: color),
+        child: Center(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(status, style: TextStyle(fontSize: 13, color: mood == _Mood.rest ? AppColors.sky : AppColors.goldLight)),
+              const SizedBox(height: 6),
+              FittedBox(
+                child: Text(
                   StudyTimerView.clock(shown),
                   key: const ValueKey('timer_clock'),
-                  style: const TextStyle(
+                  style: TextStyle(
                       fontFamily: AppTheme.pixelFont,
-                      fontSize: 40,
+                      fontSize: size * 0.22,
                       fontWeight: FontWeight.w700,
                       letterSpacing: 2,
-                      color: AppColors.offWhite),
+                      color: mood == _Mood.paused ? AppColors.textMuted : AppColors.offWhite),
                 ),
-                const SizedBox(height: 2),
-                Text('${habit.name} · 목표 ${habit.target.round()}분 · 오늘 ${t.todayMinutes(habit.id)}분',
-                    style: const TextStyle(fontSize: 12, color: AppColors.chalkSoft)),
-              ],
-            ),
+              ),
+              const SizedBox(height: 6),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 24),
+                child: Text('${habit.name} · 오늘 ${t.todayMinutes(habit.id)}분',
+                    textAlign: TextAlign.center,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontSize: 12, color: AppColors.textMuted)),
+              ),
+            ],
           ),
-        ],
+        ),
       ),
     );
   }
 
+  /// 원 아래 한 줄: 같이 공부하는 친구 얼굴(누르면 바꾸기) · 오늘 모은 토마토.
+  Widget _companions(GameState s, List<OwnedMonster> friends, _Mood mood) {
+    final tomatoes = t.todayTomatoes() + (t.idle ? 0 : t.sessionTomatoes);
+    return Row(
+      mainAxisAlignment: MainAxisAlignment.center,
+      children: [
+        Semantics(
+          button: true,
+          label: '함께할 친구 바꾸기',
+          excludeSemantics: true,
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: s.monsters.isEmpty ? null : () => _openFriends(s, friends),
+            child: Row(
+              children: [
+                for (final m in friends) ...[_Avatar(m, size: 32), const SizedBox(width: 4)],
+              ],
+            ),
+          ),
+        ),
+        if (tomatoes > 0) ...[
+          const SizedBox(width: 12),
+          const _Tomato(size: 16),
+          const SizedBox(width: 4),
+          Text('×$tomatoes', style: const TextStyle(fontSize: 13, color: AppColors.textMuted)),
+        ],
+      ],
+    );
+  }
   Widget _habitChips(List<Habit> habits, Habit habit) {
     return Wrap(
       spacing: 8,
@@ -588,357 +591,32 @@ class _StudyTimerViewState extends State<StudyTimerView> {
   }
 }
 
-/// 공부방: 창문 · 책장 · 책상 · 스탠드 불빛 · 앉아 있는 친구들 · 펼친 책 · 연필 · Zzz · 하트 · 토마토 · 말풍선.
-class _StudyRoom extends StatelessWidget {
-  const _StudyRoom({
-    this.height,
-    required this.friends,
-    required this.mood,
-    required this.beat,
-    required this.tomatoes,
-    required this.rain,
-    required this.bubble,
-  });
-  final List<OwnedMonster> friends;
-  final _Mood mood;
-  final int beat;
-  final int tomatoes;
-  final bool rain;
-  final (int, String) bubble;
-
-  /// 정해진 높이 (null이면 부모가 준 높이를 다 쓴다).
-  final double? height;
-
-  /// 이보다 낮으면 화면이 스크롤로 바뀐다.
-  static const double minHeight = 180;
+/// 집중 모드의 원 고리 (12-07): 어두운 바탕 고리 위에 지난 만큼 색 고리를 12시부터 시계 방향으로.
+class _RingPainter extends CustomPainter {
+  _RingPainter({required this.progress, required this.color});
+  final double progress;
+  final Color color;
 
   @override
-  Widget build(BuildContext context) {
-    return Container(
-      height: height,
-      clipBehavior: Clip.antiAlias,
-      decoration: BoxDecoration(
-        color: AppColors.studyRoom,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: AppColors.ink, width: 2),
-        boxShadow: const [BoxShadow(color: AppColors.ink, offset: Offset(0, 4))],
-      ),
-      child: LayoutBuilder(builder: (context, box) {
-        final w = box.maxWidth;
-        final h = box.maxHeight;
-        // 책상 윗면에서 방 바닥 끝까지 (책상 다리 · 토마토 자리) — 방이 낮으면 다리를 짧게 보여 몸집을 지킨다
-        final belowDesk = (h * 0.38).clamp(70.0, 116.0);
-        final deskTop = h - belowDesk; // 방 높이가 바뀌면 책상 · 바닥이 아래에 붙어 따라간다
-        final n = friends.length.clamp(1, 3);
-        // 말풍선(위 34px)까지 방 안에 들어오게 몸집을 줄인다
-        final size = min(n == 1 ? 116.0 : (n == 2 ? 100.0 : 84.0), deskTop - 42);
-        final even = beat.isEven;
-        // 상태별 움직임: 집중 = 끄덕끄덕 · 쉬는 시간/준비 = 좌우로 흔들 · 멈춤 = 조는 고개 · 끝 = 깡충
-        double dy(int i) {
-          final on = (beat + i).isEven;
-          return switch (mood) {
-            _Mood.focus => on ? -3 : 1,
-            _Mood.done => on ? -12 : 0,
-            _Mood.paused => 2,
-            _ => -6,
-          };
-        }
-
-        double turn(int i) {
-          final on = (beat + i).isEven;
-          return switch (mood) {
-            _Mood.idle || _Mood.rest => on ? -0.05 : 0.05,
-            _Mood.paused => 0.08,
-            _ => 0,
-          };
-        }
-
-        double cx(int i) => w / (n + 1) * (i + 1);
-        final speaker = bubble.$1.clamp(0, n - 1);
-        return Stack(
-          clipBehavior: Clip.none,
-          children: [
-            // 벽 · 바닥 (바닥 널빤지 줄)
-            Positioned(left: 0, right: 0, top: 0, height: deskTop - 14, child: const ColoredBox(color: AppColors.purpleDeep)),
-            Positioned(
-              left: 0,
-              right: 0,
-              top: deskTop - 14,
-              bottom: 0,
-              child: Container(
-                decoration: const BoxDecoration(
-                  color: AppColors.studyFloor,
-                  border: Border(top: BorderSide(color: AppColors.introFloor, width: 3)),
-                ),
-                child: Row(
-                  children: [
-                    for (var i = 0; i < 12; i++)
-                      Expanded(
-                        child: Container(
-                            decoration: const BoxDecoration(
-                                border: Border(right: BorderSide(color: Color(0x400D0B16), width: 3)))),
-                      ),
-                  ],
-                ),
-              ),
-            ),
-            // 창문 (빗소리면 비가 내린다, 아니면 달 · 별)
-            Positioned(left: 16, top: 14, child: _Window(rain: rain, beat: beat)),
-            // 책장
-            Positioned(
-              right: 18,
-              top: 26,
-              child: Container(
-                width: 64,
-                height: 56,
-                padding: const EdgeInsets.fromLTRB(5, 0, 5, 4),
-                decoration: BoxDecoration(
-                  color: AppColors.nightRaised,
-                  borderRadius: BorderRadius.circular(4),
-                  border: Border.all(color: AppColors.ink, width: 3),
-                ),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.end,
-                  children: [
-                    for (final (c, h) in const [
-                      (AppColors.redSoft, 28.0),
-                      (AppColors.bookBlue, 24.0),
-                      (AppColors.rateMid, 30.0),
-                      (AppColors.green, 22.0),
-                      (AppColors.purpleSoft, 26.0),
-                    ])
-                      Expanded(child: Container(height: h, margin: const EdgeInsets.only(right: 2), color: c)),
-                  ],
-                ),
-              ),
-            ),
-            // 스탠드 불빛 (집중할 때만)
-            if (mood == _Mood.focus)
-              Positioned(
-                left: 0,
-                right: 0,
-                top: deskTop - 84,
-                height: 110,
-                child: IgnorePointer(
-                  child: DecoratedBox(
-                    decoration: BoxDecoration(
-                      gradient: RadialGradient(
-                        center: Alignment.topCenter,
-                        radius: 1.1,
-                        colors: [AppColors.butter.withValues(alpha: 0.30), AppColors.butter.withValues(alpha: 0)],
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            // 친구들 (책상 뒤에 앉아 있다)
-            for (var i = 0; i < n; i++)
-              AnimatedPositioned(
-                duration: const Duration(milliseconds: 450),
-                curve: Curves.easeInOut,
-                left: cx(i) - size / 2,
-                top: deskTop + 6 - size + dy(i),
-                width: size,
-                height: size,
-                child: AnimatedRotation(
-                  turns: turn(i) / 6.283,
-                  duration: const Duration(milliseconds: 450),
-                  alignment: Alignment.bottomCenter,
-                  child: PixelImage(
-                    Catalog.speciesById(friends[i].speciesId).assetAt(friends[i].level),
-                    width: size,
-                    height: size,
-                    alignment: Alignment.bottomCenter,
-                  ),
-                ),
-              ),
-            // Zzz (멈춤)
-            if (mood == _Mood.paused)
-              for (var k = 0; k < 3; k++)
-                Positioned(
-                  left: cx(speaker) + size / 2 - 14 + k * 9,
-                  top: deskTop - size - 4 - k * 13 - (even ? 3 : 0),
-                  child: Text('Z',
-                      style: TextStyle(
-                          fontFamily: AppTheme.pixelFont,
-                          fontSize: 13 + k * 4.0,
-                          fontWeight: FontWeight.w700,
-                          color: AppColors.purpleSoft.withValues(alpha: k == 2 && even ? 0.5 : 1))),
-                ),
-            // 하트 (끝)
-            if (mood == _Mood.done)
-              for (var i = 0; i < n; i++)
-                AnimatedPositioned(
-                  duration: const Duration(milliseconds: 450),
-                  left: cx(i) - 8,
-                  top: deskTop - size - (even ? 22 : 12) - (i.isOdd ? 8 : 0),
-                  child: const Text('♥', style: TextStyle(fontSize: 18, color: AppColors.heart)),
-                ),
-            // 책상
-            Positioned(
-              left: 26,
-              right: 26,
-              top: deskTop + 14,
-              height: 18,
-              child: Container(
-                decoration: BoxDecoration(
-                  color: AppColors.wood,
-                  borderRadius: BorderRadius.circular(4),
-                  border: Border.all(color: AppColors.ink, width: 3),
-                ),
-                alignment: Alignment.topCenter,
-                child: Container(height: 3, color: AppColors.woodLight),
-              ),
-            ),
-            for (final left in [true, false])
-              Positioned(
-                left: left ? 42 : null,
-                right: left ? null : 42,
-                top: deskTop + 32,
-                child: Container(
-                  width: 14,
-                  height: 74,
-                  decoration: const BoxDecoration(
-                    color: AppColors.woodDark,
-                    border: Border(
-                      left: BorderSide(color: AppColors.ink, width: 3),
-                      right: BorderSide(color: AppColors.ink, width: 3),
-                      bottom: BorderSide(color: AppColors.ink, width: 3),
-                    ),
-                  ),
-                ),
-              ),
-            // 펼친 책 (집중 · 멈춤)
-            if (mood == _Mood.focus || mood == _Mood.paused)
-              for (var i = 0; i < n; i++)
-                Positioned(left: cx(i) - 28, top: deskTop + 2, child: const _OpenBook()),
-            // 연필 (집중 중 첫 친구가 사각사각)
-            if (mood == _Mood.focus)
-              AnimatedPositioned(
-                duration: const Duration(milliseconds: 300),
-                left: cx(0) + 18 + (even ? 0 : 6),
-                top: deskTop - 18 + (even ? 0 : 2),
-                child: Transform.rotate(
-                  angle: 0.5,
-                  child: const PixelIcon(layers: PixelIcons.pencil, size: 22),
-                ),
-              ),
-            // 말풍선
-            Positioned(
-              left: (cx(speaker) + size * 0.12).clamp(8, w - 150),
-              top: (deskTop - size - 34).clamp(6, h),
-              child: Container(
-                key: ValueKey('bubble_${bubble.$2}'),
-                padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
-                decoration: const BoxDecoration(
-                  color: AppColors.cream,
-                  borderRadius: BorderRadius.only(
-                    topLeft: Radius.circular(10),
-                    topRight: Radius.circular(10),
-                    bottomRight: Radius.circular(10),
-                    bottomLeft: Radius.circular(2),
-                  ),
-                  border: Border.fromBorderSide(BorderSide(color: AppColors.ink, width: 2)),
-                  boxShadow: [BoxShadow(color: AppColors.ink, offset: Offset(0, 3))],
-                ),
-                child: Text(bubble.$2,
-                    style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: AppColors.brownText)),
-              ),
-            ),
-            // 오늘 모은 토마토
-            if (tomatoes > 0)
-              Positioned(
-                left: 12,
-                bottom: 10,
-                child: Row(
-                  children: [
-                    for (var k = 0; k < tomatoes.clamp(0, 6); k++) ...[const _Tomato(size: 16), const SizedBox(width: 4)],
-                    if (tomatoes > 6)
-                      Text('+${tomatoes - 6}', style: const TextStyle(fontSize: 11, color: AppColors.goldLight)),
-                  ],
-                ),
-              ),
-          ],
-        );
-      }),
-    );
+  void paint(Canvas canvas, Size size) {
+    const w = 10.0;
+    final rect = Rect.fromLTWH(w / 2, w / 2, size.width - w, size.height - w);
+    final base = Paint()
+      ..color = AppColors.nightLine2
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = w;
+    canvas.drawArc(rect, 0, 2 * pi, false, base);
+    if (progress <= 0) return;
+    final fg = Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeCap = StrokeCap.round
+      ..strokeWidth = w;
+    canvas.drawArc(rect, -pi / 2, 2 * pi * progress, false, fg);
   }
-}
-
-class _Window extends StatelessWidget {
-  const _Window({required this.rain, required this.beat});
-  final bool rain;
-  final int beat;
 
   @override
-  Widget build(BuildContext context) {
-    final shift = (beat % 3) * 7.0;
-    return Container(
-      width: 104,
-      height: 84,
-      clipBehavior: Clip.antiAlias,
-      decoration: BoxDecoration(
-        color: AppColors.nightPanel,
-        borderRadius: BorderRadius.circular(6),
-        border: Border.all(color: AppColors.woodDark, width: 5),
-      ),
-      child: Stack(
-        children: [
-          if (rain)
-            for (var k = 0; k < 9; k++)
-              Positioned(
-                left: 4.0 + k * 10.5,
-                top: ((k * 17 + shift * 2) % 70) - 6,
-                child: Container(width: 2, height: 12, color: AppColors.bookBlue.withValues(alpha: 0.7)),
-              )
-          else ...[
-            Positioned(
-              left: 58,
-              top: 6,
-              child: Container(
-                width: 18,
-                height: 18,
-                decoration: const BoxDecoration(shape: BoxShape.circle, color: AppColors.butter),
-              ),
-            ),
-            for (final (x, y, c) in const [
-              (8.0, 8.0, AppColors.butter),
-              (22.0, 48.0, AppColors.white),
-              (70.0, 50.0, AppColors.purpleSoft),
-            ])
-              Positioned(
-                left: x,
-                top: y,
-                child: Opacity(
-                  opacity: (beat + x.toInt()).isEven ? 1 : 0.35,
-                  child: Transform.rotate(angle: 0.785, child: Container(width: 5, height: 5, color: c)),
-                ),
-              ),
-          ],
-          // 창살
-          const Positioned(left: 44, top: 0, bottom: 0, width: 4, child: ColoredBox(color: AppColors.woodDark)),
-          const Positioned(left: 0, right: 0, top: 34, height: 4, child: ColoredBox(color: AppColors.woodDark)),
-        ],
-      ),
-    );
-  }
-}
-
-class _OpenBook extends StatelessWidget {
-  const _OpenBook();
-
-  @override
-  Widget build(BuildContext context) {
-    Widget page(double skew) => Transform(
-          transform: Matrix4.skewY(skew),
-          child: Container(
-            width: 28,
-            height: 14,
-            decoration: BoxDecoration(color: AppColors.cream, border: Border.all(color: AppColors.ink, width: 2)),
-          ),
-        );
-    return Row(mainAxisSize: MainAxisSize.min, children: [page(0.1), page(-0.1)]);
-  }
+  bool shouldRepaint(_RingPainter old) => old.progress != progress || old.color != color;
 }
 
 /// 토마토 (뽀모도로 한 번 = 하나).

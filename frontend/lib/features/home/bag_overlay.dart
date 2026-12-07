@@ -11,7 +11,6 @@ import '../../data/pixel_icons.dart';
 import '../shell/game_action.dart';
 import '../shell/main_shell.dart';
 import 'home_parts.dart';
-import 'quest_tab.dart';
 import '../../core/theme/app_theme.dart';
 
 /// 내 가방: [아이템] 칸 + 선택한 아이템 정보, [몬스터] 필드 ↔ 가방 옮기기.
@@ -21,16 +20,13 @@ class BagOverlay extends StatefulWidget {
     required this.onClose,
     required this.onUse,
     required this.onMonstersChanged,
-    this.onQuestGo,
     this.onShop,
     this.initialTab = 0,
   });
   final VoidCallback onClose;
 
-  /// 퀘스트 탭의 "가기 ▶" (가방을 닫고 갈 곳으로). 없으면 버튼이 아무것도 하지 않는다 (단독 테스트).
-  final ValueChanged<Quest>? onQuestGo;
 
-  /// 처음 보일 탭 (0 아이템, 1 몬스터, 2 퀘스트).
+  /// 처음 보일 탭 (0 아이템, 1 몬스터). 퀘스트는 필드 바텀시트로 옮김 (12-07).
   final int initialTab;
 
   /// "사용하러 가기" (아이템 id: 's' · 'm' · 'l' · 'ball').
@@ -45,29 +41,8 @@ class BagOverlay extends StatefulWidget {
 }
 
 class _BagOverlayState extends State<BagOverlay> {
-  late int _tab = widget.initialTab; // 0 아이템, 1 몬스터, 2 퀘스트
+  late int _tab = widget.initialTab; // 0 아이템, 1 몬스터
   String? _sel;
-  QuestBoard? _board;
-  bool _loadingBoard = false;
-
-  @override
-  void initState() {
-    super.initState();
-    if (_tab == 2) WidgetsBinding.instance.addPostFrameCallback((_) => _loadBoard());
-  }
-
-  /// 퀘스트 탭을 열 때마다 다시 조회한다 (완료 알림이 서버 응답에 없어서). 조용히 실패하고 이전 목록을 남긴다.
-  Future<void> _loadBoard() async {
-    if (_loadingBoard || !mounted) return;
-    setState(() => _loadingBoard = true);
-    final b = await runGameAction(context, (r) => r.loadQuests(), onError: (_) {});
-    if (!mounted) return;
-    setState(() {
-      _loadingBoard = false;
-      if (b != null) _board = b;
-    });
-    if (b != null) GameScope.read(context).markSurpriseSeen(); // 탭에서 봤으면 본 것 (못 불러왔으면 아직)
-  }
 
   @override
   Widget build(BuildContext context) {
@@ -120,17 +95,7 @@ class _BagOverlayState extends State<BagOverlay> {
                           ),
                           child: ListView(
                             padding: const EdgeInsets.all(12),
-                            children: switch (_tab) {
-                              0 => _items(s),
-                              1 => _monsters(s),
-                              _ => [
-                                  QuestTab(
-                                    board: _board,
-                                    loading: _loadingBoard,
-                                    onGo: (q) => widget.onQuestGo?.call(q),
-                                  ),
-                                ],
-                            },
+                            children: _tab == 0 ? _items(s) : _monsters(s),
                           ),
                         ),
                       ),
@@ -143,8 +108,6 @@ class _BagOverlayState extends State<BagOverlay> {
                             _tabButton(0, '아이템'),
                             const SizedBox(width: 4),
                             _tabButton(1, '몬스터 ${s.monsters.length}'),
-                            const SizedBox(width: 4),
-                            _tabButton(2, '퀘스트', dot: s.surprise != null && !s.surpriseSeen),
                           ],
                         ),
                       ),
@@ -166,7 +129,6 @@ class _BagOverlayState extends State<BagOverlay> {
     return GestureDetector(
       onTap: () {
         setState(() => _tab = i);
-        if (i == 2) _loadBoard();
       },
       child: Stack(
         clipBehavior: Clip.none,

@@ -16,7 +16,6 @@ import '../../core/widgets/pixel_icon.dart';
 import '../habits/home_scene.dart';
 import '../onboarding/onboarding_controller.dart';
 import '../shell/game_action.dart';
-import 'home_parts.dart';
 import '../../core/theme/app_theme.dart';
 
 /// 습관 관리: 새 습관 빠른 추가(한 화면) ↔ 내 습관 목록(그만두기).
@@ -274,7 +273,6 @@ class _HabitManageScreenState extends State<HabitManageScreen> {
                         )
                       : _list(s),
                 ),
-                if (!_adding) _bottom(s),
               ],
             ),
             if (_toastText != null)
@@ -291,46 +289,98 @@ class _HabitManageScreenState extends State<HabitManageScreen> {
   }
 
   // ---------- 목록 ----------
+  /// 내 습관 (12-07, 시안 A): 새 습관 화면과 같은 모양 — 위에 필드 장면 · 루틴몬 말풍선, 아래 흰 판에 줄로 나눈 목록.
   Widget _list(GameState s) {
     final empty = Economy.maxActiveHabits - s.habits.length;
-    return ListView(
-      padding: const EdgeInsets.fromLTRB(16, 16, 16, 16),
+    const sceneH = 230.0;
+    const panelTop = 206.0;
+    return Stack(
       children: [
-        Text(
-          s.checkedInToday
-              ? '오늘 체크는 이미 끝났어요. 지금 추가한 습관은 내일부터 성실도에 반영돼요.'
-              : '매일 챗봇이 물어보는 습관이에요. 하루 성실도에는 점수가 높은 ${Economy.dailyHabitCap}개가 반영돼요.',
-          style: const TextStyle(fontSize: 12, height: 1.7, color: AppColors.textMuted),
+        Positioned(
+          left: 0,
+          right: 0,
+          top: 0,
+          child: HomeScene(
+            height: sceneH,
+            monsterAsset: _partnerAsset(s),
+            line: '지금 ${s.habits.length}개 하는 중!',
+            lineSub: empty > 0 ? '$empty자리 더 넣을 수 있어' : '자리가 꽉 찼어',
+            monsterX: 0.78,
+            monsterHeight: 80,
+            ground: 80,
+            animate: TickerMode.valuesOf(context).enabled,
+          ),
         ),
-        const SizedBox(height: 14),
-        for (final h in s.habits) ...[
-          _HabitCard(habit: h, onRemove: () => _confirmRemove(s, h)),
-          const SizedBox(height: 10),
-        ],
-        for (var i = 0; i < empty; i++) ...[
-          _EmptySlot(onTap: () => setState(_startAdd)),
-          const SizedBox(height: 10),
-        ],
+        Positioned(
+          left: 0,
+          right: 0,
+          top: panelTop,
+          bottom: 0,
+          child: Container(
+            padding: const EdgeInsets.fromLTRB(20, 18, 20, 0),
+            decoration: const BoxDecoration(
+              color: AppColors.habitPanel,
+              borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  s.checkedInToday
+                      ? '오늘 체크는 이미 끝났어요. 지금 추가한 습관은 내일부터 성실도에 반영돼요.'
+                      : '매일 챗봇이 물어봐요 · 하루 성실도에는 점수가 높은 ${Economy.dailyHabitCap}개가 반영돼요',
+                  style: const TextStyle(fontSize: 12.5, height: 1.5, color: AppColors.habitMuted),
+                ),
+                Expanded(
+                  child: ListView(
+                    padding: const EdgeInsets.only(top: 4, bottom: 12),
+                    children: [
+                      for (final h in s.habits) _HabitRow(habit: h, onRemove: () => _confirmRemove(s, h)),
+                      for (var i = 0; i < empty; i++) _EmptySlot(onTap: () => setState(_startAdd)),
+                    ],
+                  ),
+                ),
+                _bottom(s),
+              ],
+            ),
+          ),
+        ),
       ],
     );
   }
 
-  // ---------- 아래 버튼 ----------
+  // ---------- 아래 버튼 (흰 판 안의 금색 알약) ----------
   Widget _bottom(GameState s) {
-    final child = PixelButton(
-      label: s.canAddHabit ? '+ 새 습관 추가' : '습관이 꽉 찼어요 (${s.habits.length}/${Economy.maxActiveHabits})',
-      onPressed: s.canAddHabit ? () => setState(_startAdd) : null,
-      disabledColor: AppColors.nightLine2,
-      disabledShadowColor: AppColors.ink,
-      disabledTextColor: AppColors.textMuted,
-    );
-    return Container(
-      padding: const EdgeInsets.fromLTRB(16, 12, 16, 14),
-      decoration: const BoxDecoration(
-        color: AppColors.nightDeep,
-        border: Border(top: BorderSide(color: AppColors.nightLine, width: 3)),
+    final can = s.canAddHabit;
+    return Padding(
+      padding: const EdgeInsets.only(top: 8, bottom: 16),
+      child: Semantics(
+        button: true,
+        enabled: can,
+        excludeSemantics: true,
+        label: can ? '새 습관 추가' : '습관이 꽉 찼어요',
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: can ? () => setState(_startAdd) : null,
+          child: Container(
+            height: 52,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              color: can ? AppColors.gold : AppColors.habitSoft,
+              borderRadius: BorderRadius.circular(26),
+              boxShadow: can ? const [BoxShadow(color: AppColors.goldShadow, offset: Offset(0, 4))] : null,
+            ),
+            child: Text(
+              can ? '+ 새 습관 추가' : '습관이 꽉 찼어요 (${s.habits.length}/${Economy.maxActiveHabits})',
+              style: TextStyle(
+                  fontFamily: AppTheme.pixelFont,
+                  fontSize: 16,
+                  fontWeight: FontWeight.w700,
+                  color: can ? AppColors.night : AppColors.habitMuted),
+            ),
+          ),
+        ),
       ),
-      child: child,
     );
   }
 }
@@ -370,6 +420,7 @@ class _TopBar extends StatelessWidget {
                 alignment: Alignment.center,
                 decoration: BoxDecoration(
                   color: AppColors.nightRaised,
+                  borderRadius: BorderRadius.circular(12),
                   border: Border.all(color: AppColors.nightLine2, width: 3),
                 ),
                 child: const Text('◀', style: TextStyle(fontSize: 14, color: AppColors.text)),
@@ -386,11 +437,13 @@ class _TopBar extends StatelessWidget {
               behavior: HitTestBehavior.opaque,
               onTap: onBadgeTap,
               child: Container(
-                constraints: BoxConstraints(minHeight: onBadgeTap != null ? 44 : 0),
+                constraints: BoxConstraints(minHeight: onBadgeTap != null ? 40 : 0),
                 alignment: Alignment.center,
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+                // 알약 모양 (12-07 — 네모 칸이 딱딱해 보인다는 피드백)
                 decoration: BoxDecoration(
                   color: AppColors.nightRaised,
+                  borderRadius: BorderRadius.circular(999),
                   border: Border.all(color: AppColors.gold, width: 2),
                 ),
                 child: Text(badge, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: AppColors.gold)),
@@ -403,27 +456,9 @@ class _TopBar extends StatelessWidget {
   }
 }
 
-/// 작은 정보 칩 (분야 · 하루 목표 · 기간).
-class _Chip extends StatelessWidget {
-  const _Chip(this.text);
-  final String text;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
-      decoration: BoxDecoration(
-        color: AppColors.nightRaised,
-        border: Border.all(color: AppColors.nightLine2, width: 2),
-      ),
-      child: Text(text, style: const TextStyle(fontSize: 11, color: AppColors.chatSoftText)),
-    );
-  }
-}
-
-/// 목록의 습관 한 칸: 아이콘 · 이름 · 정보 칩 · 그만두기.
-class _HabitCard extends StatelessWidget {
-  const _HabitCard({required this.habit, required this.onRemove});
+/// 목록의 습관 한 줄 (12-07, 시안 A): 새 습관 추천 줄과 같은 모양 — 분야 아이콘 · 이름 · 하루 목표 · 기간, 오른쪽 [그만두기] 알약.
+class _HabitRow extends StatelessWidget {
+  const _HabitRow({required this.habit, required this.onRemove});
   final Habit habit;
   final VoidCallback onRemove;
 
@@ -431,60 +466,46 @@ class _HabitCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final cat = Catalog.category(habit.categoryId);
     final m = cat.measures[habit.measureIndex];
+    final meta = '${m.isOX ? '매일 했다 / 못 했다' : '하루 ${formatNum(habit.target)}${m.unit}'} · ${Catalog.periods[habit.periodIndex].$1} 도전';
     return Container(
-      padding: const EdgeInsets.fromLTRB(12, 12, 12, 4),
-      decoration: BoxDecoration(
-        color: AppColors.nightPanel,
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: AppColors.nightLine, width: 3),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
+      constraints: const BoxConstraints(minHeight: 68),
+      decoration: const BoxDecoration(border: Border(bottom: BorderSide(color: AppColors.habitLine, width: 2))),
+      child: Row(
         children: [
-          Row(
-            children: [
-              CategoryIcon(habit.categoryId, size: 32),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(habit.name,
-                        style: const TextStyle(
-                            fontFamily: AppTheme.pixelFont, fontSize: 15, fontWeight: FontWeight.w700, color: AppColors.text)),
-                    const SizedBox(height: 7),
-                    Wrap(
-                      spacing: 5,
-                      runSpacing: 5,
-                      children: [
-                        _Chip(cat.short),
-                        _Chip(m.isOX ? '했다 / 못 했다' : '하루 ${formatNum(habit.target)}${m.unit}'),
-                        _Chip('${Catalog.periods[habit.periodIndex].$1} 도전'),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-            ],
+          Container(
+            width: 44,
+            height: 44,
+            alignment: Alignment.center,
+            decoration: const BoxDecoration(color: AppColors.habitSoft, shape: BoxShape.circle),
+            child: CategoryIcon(habit.categoryId, size: 24),
           ),
-          // 그만두기는 카드 아래 오른쪽에 작게 (11-26 — 눈에 덜 띄게, 실수로 누르지 않게)
-          Align(
-            alignment: Alignment.centerRight,
-            child: Semantics(
-              container: true,
-              button: true,
-              label: '${habit.name} 그만두기',
-              excludeSemantics: true,
+          const SizedBox(width: 14),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(habit.name, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: AppColors.purpleDeep)),
+                const SizedBox(height: 3),
+                Text(meta, style: const TextStyle(fontSize: 12.5, color: AppColors.habitMuted)),
+              ],
+            ),
+          ),
+          Semantics(
+            container: true,
+            button: true,
+            label: '${habit.name} 그만두기',
+            excludeSemantics: true,
+            onTap: onRemove,
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
               onTap: onRemove,
-              child: GestureDetector(
-                behavior: HitTestBehavior.opaque,
-                onTap: onRemove,
-                child: const Padding(
-                  padding: EdgeInsets.fromLTRB(12, 8, 2, 8),
-                  child: Text('그만두기',
-                      style: TextStyle(
-                          fontSize: 11, color: AppColors.textMuted, decoration: TextDecoration.underline, decorationColor: AppColors.textMuted)),
-                ),
+              child: Container(
+                height: 36,
+                padding: const EdgeInsets.symmetric(horizontal: 14),
+                alignment: Alignment.center,
+                decoration: BoxDecoration(color: AppColors.habitSoft, borderRadius: BorderRadius.circular(18)),
+                child: const Text('그만두기', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: AppColors.habitMuted)),
               ),
             ),
           ),
@@ -494,22 +515,44 @@ class _HabitCard extends StatelessWidget {
   }
 }
 
-/// 아직 비어 있는 습관 자리. 누르면 추가로 간다.
+/// 아직 비어 있는 습관 자리: 점선 동그라미 · "빈 자리" · 오른쪽 + . 누르면 새 습관으로.
 class _EmptySlot extends StatelessWidget {
   const _EmptySlot({required this.onTap});
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
-    return GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onTap: onTap,
-      child: CustomPaint(
-        foregroundPainter: const DashedBorderPainter(color: AppColors.nightLine2, width: 3, dash: 6, gap: 4),
+    return Semantics(
+      button: true,
+      label: '빈 자리, 새 습관 추가',
+      excludeSemantics: true,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: onTap,
         child: Container(
-          height: 56,
-          alignment: Alignment.center,
-          child: const Text('+ 빈 자리', style: TextStyle(fontSize: 12.5, color: AppColors.lavender)),
+          height: 68,
+          decoration: const BoxDecoration(border: Border(bottom: BorderSide(color: AppColors.habitLine, width: 2))),
+          child: Row(
+            children: [
+              Container(
+                width: 44,
+                height: 44,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  border: Border.all(color: AppColors.sheetCheckLine, width: 2),
+                ),
+              ),
+              const SizedBox(width: 14),
+              const Expanded(child: Text('빈 자리', style: TextStyle(fontSize: 14, color: AppColors.lavender))),
+              Container(
+                width: 36,
+                height: 36,
+                alignment: Alignment.center,
+                decoration: const BoxDecoration(color: AppColors.purpleDeep, shape: BoxShape.circle),
+                child: const PixelIcon(layers: [PixelLayer(PixelIcons.plus, AppColors.white)], size: 12),
+              ),
+            ],
+          ),
         ),
       ),
     );
