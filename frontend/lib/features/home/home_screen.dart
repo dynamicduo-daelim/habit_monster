@@ -224,6 +224,9 @@ class _HomeScreenState extends State<HomeScreen> {
       case QuestGo.habits:
         _close();
         shell.goTab(MainShell.habitsTab);
+      case QuestGo.timer:
+        _close();
+        shell.openTimer();
     }
   }
 
@@ -420,6 +423,9 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   // ---------- 창 열기 ----------
+  @visibleForTesting
+  void debugOpenMonster(OwnedMonster m) => _openMonster(m);
+
   void _openMonster(OwnedMonster m, {bool feed = false, String? line}) {
     setState(() {
       _overlay = HomeOverlayKind.monster;
@@ -430,7 +436,15 @@ class _HomeScreenState extends State<HomeScreen> {
     });
   }
 
+  /// 교감 창에서 상점으로 넘어갔으면 그 몬스터 — 사고 나서 "몬스터에게 주기"가 여기로 돌아온다.
+  String? _shopFromUid;
+
   void _openShop() => setState(() {
+        if (_overlay == HomeOverlayKind.monster) {
+          _shopFromUid = _selUid;
+        } else if (_overlay != HomeOverlayKind.shop) {
+          _shopFromUid = null;
+        }
         _overlay = HomeOverlayKind.shop;
         _shopLine = null;
       });
@@ -487,6 +501,11 @@ class _HomeScreenState extends State<HomeScreen> {
     if (p.isBall) {
       _close();
       MainShell.of(context).goTab(MainShell.chatTab);
+      return;
+    }
+    final from = GameScope.read(context).monsterByUid(_shopFromUid);
+    if (from != null) {
+      _openMonster(from, feed: true, line: '방금 산 거 나 주는 거야?');
       return;
     }
     _openFeed('방금 산 거 나 주는 거야?');
@@ -620,7 +639,6 @@ class _HomeScreenState extends State<HomeScreen> {
                     icon: PixelIcons.shopStall,
                     labelColor: AppColors.goldLight,
                     bob: iconUp ? -_iconBob : 0,
-                    badge: true,
                     onTap: _openShop,
                   ),
                   const SizedBox(height: 6),
@@ -728,6 +746,7 @@ class _HomeScreenState extends State<HomeScreen> {
                   onQuestGo: _goQuest,
                   onClose: _close,
                   onUse: _useFromBag,
+                  onShop: _openShop,
                   onMonstersChanged: () => setState(() {}),
                 ),
               ),
@@ -933,6 +952,12 @@ class _TalkBubble extends StatelessWidget {
   static Color tierColor(AffectionTier t) =>
       const {AffectionTier.low: AppColors.tierLow, AffectionTier.mid: AppColors.tierMid, AffectionTier.high: AppColors.tierHigh}[t]!;
 
+  static Color _tierText(AffectionTier t) => const {
+        AffectionTier.low: AppColors.tierLow,
+        AffectionTier.mid: AppColors.tierMidText,
+        AffectionTier.high: AppColors.tierHighText,
+      }[t]!;
+
   @override
   Widget build(BuildContext context) {
     final c = tierColor(tier);
@@ -963,8 +988,9 @@ class _TalkBubble extends StatelessWidget {
                 children: [
                   PixelIcon(layers: [PixelLayer(PixelIcons.heart, c)], size: 9),
                   const SizedBox(width: 4),
+                  // 작은 글자에 검은 테두리를 두르면 획이 뭉개진다 → 테두리 없이, 밝은 바탕에서 읽히는 진한 색
                   Text(tierName(tier),
-                      style: TextStyle(fontSize: 8.5, color: c, shadows: outlineShadows(AppColors.ink, 1))),
+                      style: TextStyle(fontSize: 10, fontWeight: FontWeight.w700, color: _tierText(tier))),
                 ],
               ),
               const SizedBox(height: 2),

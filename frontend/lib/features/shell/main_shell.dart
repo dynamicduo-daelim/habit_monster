@@ -63,6 +63,15 @@ class MainShellState extends State<MainShell> {
   /// 홈 밖에서 상점을 열어 달라는 요청 (상단 바의 성실볼 칩, 11-26). 홈 화면이 듣고 상점을 연다.
   final shopRequests = ValueNotifier<int>(0);
 
+  /// 챗봇 탭의 공부 타이머를 열어 달라는 요청 (퀘스트 "타이머 한 번 쓰기"의 가기). 챗봇 화면이 듣는다.
+  final timerRequests = ValueNotifier<int>(0);
+
+  /// 챗봇 탭으로 가서 공부 타이머를 연다.
+  void openTimer() {
+    goTab(MainShell.chatTab);
+    timerRequests.value++;
+  }
+
   /// 홈 탭으로 가서 상점을 연다.
   void openShop() {
     goTab(MainShell.homeTab);

@@ -80,13 +80,23 @@ class _ChatScreenState extends State<ChatScreen> {
   /// 메시지마다 처음 화면에 나온 시각 (메신저처럼 말풍선 옆에 시간을 붙인다). 모델은 건드리지 않는다.
   final _times = Expando<DateTime>();
 
+  ValueNotifier<int>? _timerRequests;
+
+  void _showTimer() {
+    if (mounted) setState(() => _pane = 1);
+  }
+
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
     if (_c != null) return;
+    _timerRequests = MainShell.maybeOf(context)?.timerRequests?..addListener(_showTimer);
     final s = GameScope.read(context);
     final repo = GameRepositoryScope.of(context);
     _timer = StudyTimerScope.maybeOf(context) ?? (_ownTimer ??= StudyTimer());
+    if (repo case final TimerRemote remote) _timer.remote = remote;
+    final shell = MainShell.maybeOf(context);
+    _timer.onRemoteFail = () => shell?.toast('서버에 연결하지 못해 타이머가 퀘스트에 반영 안 될 수 있어요');
     _c = (widget.controllerBuilder ??
         (st) => ChatController(state: st, repository: repo, timerMinutes: (id) => _timer.todayMinutes(id)))(s)
       ..addListener(_onChange);
@@ -128,6 +138,7 @@ class _ChatScreenState extends State<ChatScreen> {
 
   @override
   void dispose() {
+    _timerRequests?.removeListener(_showTimer);
     _ticker?.cancel();
     _previewTimer?.cancel();
     _c?.removeListener(_onChange);
