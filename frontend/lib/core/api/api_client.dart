@@ -114,6 +114,6 @@ class ApiClient {
       throw ApiException('SERVER', '서버 오류가 났어요 (${res.statusCode})', status: res.statusCode);
     }
     throw ApiException(err['code'] as String, (err['message'] as String?) ?? '',
-        status: res.statusCode, provider: err['provider'] as String?);
+        status: res.statusCode, provider: err['provider'] as String?, timerId: err['timerId'] as int?);
   }
 }

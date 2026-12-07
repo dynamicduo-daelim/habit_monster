@@ -203,6 +203,31 @@ void main() {
   });
 
   group('공부 타이머', () {
+    testWidgets('마지막에 고른 습관을 앱을 다시 켜도 기억한다 (12-07)', (tester) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final store = MemoryStudyTimerStore();
+      final s = GameState.sample();
+      Future<void> open(StudyTimer t) => tester.pumpWidget(
+          withGame(s, MaterialApp(home: Scaffold(body: StudyTimerView(key: UniqueKey(), timer: t)))));
+      await open(StudyTimer(store: store));
+      await tester.pump();
+      await tester.tap(find.widgetWithText(ChoiceChip, '전공 공부'));
+      await tester.pump();
+
+      final again = StudyTimer(store: store);
+      await open(again); // 저장한 것을 읽기 전에 화면이 먼저 뜬다
+      await again.restore();
+      await tester.pump();
+      expect(tester.widget<ChoiceChip>(find.widgetWithText(ChoiceChip, '전공 공부')).selected, isTrue);
+    });
+
+    test('분 단위 습관은 공부가 아니어도 고를 수 있다 (D-63)', () {
+      final s = GameState.sample(); // 아침 러닝(운동, 분) · 전공 공부(분) · 물(L)
+      expect(StudyTimerView.timerHabits(s).map((h) => h.id), ['h1', 'h2']);
+    });
+
     test('시작 · 일시정지 · 이어서 · 끝내기 → 일시정지를 뺀 분이 그날 쌓인다', () async {
       var now = DateTime(2026, 10, 30, 19, 0);
       final store = MemoryStudyTimerStore();
@@ -303,11 +328,11 @@ void main() {
       await tester.tap(find.text('챗봇'));
       await tester.pump();
       await tester.pump();
-      expect(find.text('공부 타이머'), findsNothing); // [챗봇 | 공부 타이머] 칸은 없앴다
-      await tester.tap(find.bySemanticsLabel('공부 타이머'));
+      expect(find.text('집중 타이머'), findsNothing); // [챗봇 | 공부 타이머] 칸은 없앴다
+      await tester.tap(find.bySemanticsLabel('집중 타이머'));
       await tester.pump();
       expect(find.byType(StudyTimerView), findsOneWidget);
-      expect(find.text('공부 타이머'), findsOneWidget); // 타이머 화면 제목
+      expect(find.text('집중 타이머'), findsOneWidget); // 타이머 화면 제목
       await tester.pump(); // 집중 모드: 위 · 아래 바가 사라진다 (12-07)
       expect(find.text('챗봇'), findsNothing);
       // 내리지 않아도 시작 버튼까지 한 화면에 (11-02)
@@ -322,7 +347,7 @@ void main() {
       expect(find.text('1번째 집중'), findsOneWidget);
       await tester.tap(find.text('끝내기'));
       await tester.pump();
-      expect(timer.todayMinutes('h2'), 12);
+      expect(timer.todayMinutes('h1'), 12); // 기본 선택 = 목록 첫 습관(아침 러닝)
       expect(find.textContaining('· 오늘 12분'), findsOneWidget);
       expect(find.text('수고했어!'), findsOneWidget);
       expect(find.text('챗봇에 기록하러'), findsOneWidget);
@@ -358,7 +383,7 @@ void main() {
       expect(find.text('30:00'), findsOneWidget);
 
       // 처음엔 대화 상대 한 마리 → 한 마리 더
-      await tester.tap(find.bySemanticsLabel('같이 공부할 친구 바꾸기'));
+      await tester.tap(find.bySemanticsLabel('함께할 친구 바꾸기'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 400));
       expect(find.text('내 루틴몬'), findsOneWidget);

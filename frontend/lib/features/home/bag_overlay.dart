@@ -20,6 +20,7 @@ class BagOverlay extends StatefulWidget {
     required this.onClose,
     required this.onUse,
     required this.onMonstersChanged,
+    this.onShop,
     this.initialTab = 0,
   });
   final VoidCallback onClose;
@@ -31,6 +32,9 @@ class BagOverlay extends StatefulWidget {
   /// "사용하러 가기" (아이템 id: 's' · 'm' · 'l' · 'ball').
   final ValueChanged<String> onUse;
   final VoidCallback onMonstersChanged;
+
+  /// 가진 게 없는 아이템의 "구매하기" (상점으로).
+  final VoidCallback? onShop;
 
   @override
   State<BagOverlay> createState() => _BagOverlayState();
@@ -207,7 +211,7 @@ class _BagOverlayState extends State<BagOverlay> {
               style: TextStyle(fontSize: 10, height: 1.8, color: AppColors.footnoteBrown)),
         )
       else
-        _SelectedItem(item: sel.$1, count: sel.$3, onUse: () => widget.onUse(sel.$1.id)),
+        _SelectedItem(item: sel.$1, count: sel.$3, onUse: () => widget.onUse(sel.$1.id), onShop: widget.onShop),
     ];
   }
 
@@ -322,7 +326,8 @@ class _ItemSlot extends StatelessWidget {
 }
 
 class _SelectedItem extends StatelessWidget {
-  const _SelectedItem({required this.item, required this.count, required this.onUse});
+  const _SelectedItem({required this.item, required this.count, required this.onUse, this.onShop});
+  final VoidCallback? onShop;
   final ShopItem item;
   final int count;
   final VoidCallback onUse;
@@ -378,8 +383,8 @@ class _SelectedItem extends StatelessWidget {
           SizedBox(
             width: 112,
             child: PixelButton(
-              label: '사용하러 가기 ▶',
-              onPressed: count > 0 ? onUse : null,
+              label: count > 0 ? '사용하러 가기 ▶' : '구매하기 ▶',
+              onPressed: count > 0 ? onUse : onShop,
               height: 44,
               depth: 4,
               fontSize: 11.5,

@@ -48,7 +48,7 @@ class SurprisePopup extends StatelessWidget {
                   fontFamily: AppTheme.pixelFont, fontSize: 19, fontWeight: FontWeight.w700, color: AppColors.brownText)),
           const SizedBox(height: 8),
           Text(
-            q.target > 1 ? '오늘 ${q.target}번 해 보세요' : '오늘 한 번 해 보세요',
+            questHint(q) ?? (q.target > 1 ? '오늘 ${q.target}번 해 보세요' : '오늘 한 번 해 보세요'),
             textAlign: TextAlign.center,
             style: const TextStyle(fontSize: 13, height: 1.6, color: AppColors.brownText),
           ),
