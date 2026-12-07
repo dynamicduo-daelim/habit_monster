@@ -170,6 +170,7 @@ class HttpGameRepository implements GameRepository, TimerRemote {
       inField: d['location'] == 'FIELD',
       pettedToday: actions['pet'] as bool,
       playedToday: actions['play'] as bool,
+      draggedToday: actions['drag'] as bool? ?? false,
     );
   }
 
@@ -508,9 +509,14 @@ class HttpGameRepository implements GameRepository, TimerRemote {
     }
   }
 
-  /// 필드 끌기 호감도(D-20)는 명세 · DB에 없어 **서버 모드에서는 오르지 않는다** (결정 D-46). 끌기 자체는 화면에서 그대로 된다.
+  /// 필드에서 끌어 옮기기 (`POST /monsters/{id}/affection` DRAG, 명세 v7). 몬스터마다 하루 한 번 — 이미 받은 날은 보내지 않는다.
   @override
-  Future<int> dragMonster(OwnedMonster m) async => 0;
+  Future<int> dragMonster(OwnedMonster m) async {
+    if (m.draggedToday) return 0;
+    final res = await api.send('POST', '/monsters/${m.uid}/affection', body: {'action': 'DRAG'}) as Map<String, dynamic>;
+    state.applyDrag(m, affection: res['affection'] as int);
+    return res['gain'] as int;
+  }
 
   /// 가방에 넣기 · 꺼내기 (`PATCH /monsters/{id}/location`). 필드 1마리 넣기 · 꽉 찼을 때 꺼내기는 서버를 부르지 않고 false.
   @override

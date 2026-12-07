@@ -912,6 +912,13 @@ class GameState extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// 필드 끌기(`DRAG`) 응답. 오늘 이미 받았으면 서버가 200 `gain: 0`.
+  void applyDrag(OwnedMonster m, {required int affection}) {
+    m.affection = affection;
+    m.draggedToday = true;
+    notifyListeners();
+  }
+
   /// `PATCH /monsters/{id}/location` · `PUT /me/partner` 응답.
   void applyLocation(OwnedMonster m, {required bool inField}) {
     m.inField = inField;
