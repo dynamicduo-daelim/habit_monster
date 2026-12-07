@@ -244,9 +244,9 @@ void main() {
     await tester.pump(const Duration(milliseconds: 50));
     expect(find.text('!'), findsOneWidget); // 몬스터 옆 느낌표
 
-    await tester.pump(const Duration(milliseconds: 1250));
+    await tester.pump(const Duration(milliseconds: 420));
     expect(find.text('깜짝 퀘스트가 나타났어요!'), findsOneWidget); // 한 줄
-    await tester.pump(const Duration(milliseconds: 1850));
+    await tester.pump(const Duration(milliseconds: 620));
     await tester.pump(const Duration(milliseconds: 400));
     expect(find.text('탐험가의 하루'), findsOneWidget); // 팝업
     expect(find.text('탐색하러 가기 ▶'), findsOneWidget);

@@ -147,10 +147,10 @@ class _HomeScreenState extends State<HomeScreen> {
         _alertUid = target.uid;
         _talk = {}; // 말풍선이 ! 를 가리지 않게
       });
-      await Future<void>.delayed(const Duration(milliseconds: 1200));
+      await Future<void>.delayed(const Duration(milliseconds: 400));
       if (!mounted) return;
       MainShell.of(context).toast('깜짝 퀘스트가 나타났어요!');
-      await Future<void>.delayed(const Duration(milliseconds: 1800));
+      await Future<void>.delayed(const Duration(milliseconds: 600));
       if (!mounted || !_idle) return; // 그사이 다른 탭 · 창으로 갔으면 팝업을 띄우지 않고 다음에 다시
       await SurpriseSeen.markSeen(q.code);
       s.markSurpriseSeen();
