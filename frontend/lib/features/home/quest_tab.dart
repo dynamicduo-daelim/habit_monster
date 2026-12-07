@@ -46,7 +46,7 @@ String questGoLabel(Quest q) {
 String? questHint(Quest q) {
   final name = q.targetMonsterName ?? '그 몬스터';
   return switch (q.code) {
-    'DAILY_TIMER' => '공부 타이머를 켰다가 끝내기 (몇 분이든 돼요)',
+    'DAILY_TIMER' => '집중 타이머를 1분 이상 재고 끝내기',
     'SURPRISE_PET_TWO' => '서로 다른 몬스터 2마리 쓰다듬기',
     'SURPRISE_COOKIE' => '몬스터에게 쿠키 주기',
     'SURPRISE_EXPLORE' => '탐색 1번 하기',

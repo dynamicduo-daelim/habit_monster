@@ -97,7 +97,7 @@ void main() {
       expect(questHint(_q(c)), isNotNull, reason: c);
     }
     expect(questHint(_q('DAILY_PET')), isNull);
-    expect(questHint(_q('DAILY_TIMER')), contains('몇 분이든'));
+    expect(questHint(_q('DAILY_TIMER')), contains('1분 이상'));
     expect(questHint(_q('WEEKLY_ATTEND')), isNull);
     expect(questHint(_q('COND_LONELY', mid: '7', mname: '불토끼')), '불토끼 쓰다듬기');
   });

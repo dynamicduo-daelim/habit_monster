@@ -208,7 +208,7 @@ class _ChatScreenState extends State<ChatScreen> {
             ),
           ),
           const SizedBox(width: 12),
-          const Text('공부 타이머', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: AppColors.text)),
+          const Text('집중 타이머', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: AppColors.text)),
         ],
       ),
     );
@@ -254,7 +254,7 @@ class _ChatScreenState extends State<ChatScreen> {
                   timer: _timer,
                   onSaved: (m) {
                     if (m > 0) {
-                      MainShell.maybeOf(context)?.toast('공부 $m분을 기록했어요');
+                      MainShell.maybeOf(context)?.toast('$m분을 기록했어요');
                       GameScope.read(context).noteTimerUsed(); // 시연 퀘스트 "타이머 한 번 쓰기" (서버는 타이머 기록으로 셈)
                     }
                   },
@@ -382,7 +382,7 @@ class _ChatScreenState extends State<ChatScreen> {
     final size = compact ? 36.0 : 44.0;
     return Semantics(
       button: true,
-      label: _timer.running ? '공부 타이머 (재는 중)' : '공부 타이머',
+      label: _timer.running ? '집중 타이머 (재는 중)' : '집중 타이머',
       excludeSemantics: true,
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,

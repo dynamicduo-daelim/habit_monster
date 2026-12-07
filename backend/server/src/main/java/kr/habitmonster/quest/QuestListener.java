@@ -137,6 +137,9 @@ class QuestListener {
 
 	@EventListener
 	void on(TimerStopped e) {
+		if (e.minutes() < 1) { // 켜자마자 끈 것은 세지 않는다 (12-07)
+			return;
+		}
 		quests.progressDaily(e.userId(), e.businessDate(), QuestService.DAILY_TIMER);
 	}
 }

@@ -201,19 +201,28 @@ class QuestApiTest extends PostgresTest {
 	}
 
 	@Test
-	void 타이머를_끝내면_완료_일시정지는_세지_않는다() throws Exception {
+	void 타이머를_1분_이상_재고_끝내면_완료_일시정지와_1분_미만은_세지_않는다() throws Exception {
 		String access = onboardedUser(E);
-		String started = send(access, post("/timers"),
-				"{\"businessDate\": \"" + dates.today() + "\", \"habitId\": " + habit("아침 러닝") + "}")
-			.andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
-		long timer = ((Number) JsonPath.read(started, "$.timerId")).longValue();
+		long timer = startTimer(access);
 
 		send(access, patch("/timers/" + timer), "{\"action\": \"PAUSE\"}").andExpect(status().isOk());
 		quests(access).andExpect(jsonPath("$.daily[2].status").value("IN_PROGRESS"));
 
-		send(access, patch("/timers/" + timer), "{\"action\": \"STOP\"}").andExpect(status().isOk()); // 0분이어도
+		send(access, patch("/timers/" + timer), "{\"action\": \"STOP\"}").andExpect(status().isOk()); // 0분
+		quests(access).andExpect(jsonPath("$.daily[2].status").value("IN_PROGRESS"));
+
+		long again = startTimer(access);
+		jdbc.update("update habit.habit_timer set started_at = started_at - interval '1 minute' where id = ?", again);
+		send(access, patch("/timers/" + again), "{\"action\": \"STOP\"}").andExpect(status().isOk());
 		quests(access).andExpect(jsonPath("$.daily[2].status").value("DONE"));
 		assertThat(questGold()).containsExactly(1);
+	}
+
+	long startTimer(String access) throws Exception {
+		String started = send(access, post("/timers"),
+				"{\"businessDate\": \"" + dates.today() + "\", \"habitId\": " + habit("아침 러닝") + "}")
+			.andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
+		return ((Number) JsonPath.read(started, "$.timerId")).longValue();
 	}
 
 	// ---------- 잠금 ----------

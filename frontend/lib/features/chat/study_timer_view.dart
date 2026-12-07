@@ -34,9 +34,11 @@ class StudyTimerView extends StatefulWidget {
   /// 설정에서 소리를 고르면 잠깐 들려준다.
   final void Function(BgmTrack track)? onPreview;
 
-  /// 타이머를 쓸 수 있는 습관: 공부 카테고리 + 단위가 분.
-  static List<Habit> studyHabits(GameState s) =>
-      [for (final h in s.habits) if (h.categoryId == 'st' && s.measureOf(h).unit == '분') h];
+  /// 타이머를 쓸 수 있는 습관: 단위가 분인 목표형 (운동 · 공부 · 명상, D-63 — 서버와 같은 기준).
+  static List<Habit> timerHabits(GameState s) => [
+        for (final h in s.habits)
+          if (s.measureOf(h).unit == '분' && s.measureOf(h).mode == ScoringMode.targetRatio) h,
+      ];
 
   /// 같이 공부하는 친구: 고른 몬스터 중 아직 가진 것, 없으면 대화 상대 (그것도 없으면 첫 몬스터).
   static List<OwnedMonster> friendsOf(GameState s, StudyTimer t) {
@@ -59,8 +61,6 @@ class StudyTimerView extends StatefulWidget {
 
 class _StudyTimerViewState extends State<StudyTimerView> {
   Timer? _tick;
-  String? _picked;
-
   /// 0.6초마다 바뀌는 박자 (몬스터 움직임 · 반짝임).
   int _beat = 0;
 
@@ -106,7 +106,7 @@ class _StudyTimerViewState extends State<StudyTimerView> {
       showDialog<void>(
         context: context,
         builder: (ctx) => AlertDialog(
-          content: const Text('${StudyTimer.maxMinutes ~/ 60}시간이 지나서 타이머를 멈췄어요. 아직 공부 중이면 다시 시작해 주세요!'),
+          content: const Text('${StudyTimer.maxMinutes ~/ 60}시간이 지나서 타이머를 멈췄어요. 아직 집중하는 중이면 다시 시작해 주세요!'),
           actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('확인'))],
         ),
       );
@@ -122,21 +122,22 @@ class _StudyTimerViewState extends State<StudyTimerView> {
   @override
   Widget build(BuildContext context) {
     final s = GameScope.of(context);
-    final habits = StudyTimerView.studyHabits(s);
+    final habits = StudyTimerView.timerHabits(s);
     if (habits.isEmpty) {
       return const Center(
         child: Padding(
           padding: EdgeInsets.all(24),
-          child: Text('공부 시간(분) 습관이 없어요.\n홈 › 습관에서 공부 습관을 추가하면 타이머를 쓸 수 있어요.',
+          child: Text('시간(분) 습관이 없어요.\n홈 › 습관에서 운동 · 공부 · 명상 시간 습관을 추가하면 타이머를 쓸 수 있어요.',
               textAlign: TextAlign.center, style: TextStyle(fontSize: 13, height: 1.7, color: AppColors.textMuted)),
         ),
       );
     }
-    final current = t.habitId ?? (habits.any((h) => h.id == _picked) ? _picked! : habits.first.id);
-    final habit = habits.firstWhere((h) => h.id == current, orElse: () => habits.first);
     return AnimatedBuilder(
       animation: t,
       builder: (context, _) {
+        // 재는 중인 습관 → 마지막에 고른 습관 → 첫 습관
+        final current = t.habitId ?? t.pickedHabitId;
+        final habit = habits.firstWhere((h) => h.id == current, orElse: () => habits.first);
         final friends = StudyTimerView.friendsOf(s, t);
         final mood = _mood;
         Widget room({double? height}) => _StudyRoom(
@@ -191,10 +192,10 @@ class _StudyTimerViewState extends State<StudyTimerView> {
   /// 말풍선: 5박자(3초)마다 다음 말, 말하는 친구도 돌아가며.
   (int, String) _bubble(_Mood mood, List<OwnedMonster> friends) {
     final lines = switch (mood) {
-      _Mood.focus => const ['열공 중!', '집중 집중…', '이 문제 어렵다…', '거의 다 왔어!', '같이 하니까 좋다!'],
+      _Mood.focus => const ['집중 중!', '집중 집중…', '쉽지 않네…', '거의 다 왔어!', '같이 하니까 좋다!'],
       _Mood.rest => const ['쉬는 시간~', '기지개 쭉!', '물 한 잔 마시자'],
       _Mood.paused => const ['잠깐만… 쿨…'],
-      _Mood.idle => const ['같이 공부할래?'],
+      _Mood.idle => const ['같이 해 볼래?'],
       _Mood.done => ['오늘 ${_doneMinutes ?? 0}분 했어! 최고야!'],
     };
     final turn = _beat ~/ 5;
@@ -208,7 +209,7 @@ class _StudyTimerViewState extends State<StudyTimerView> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Text('같이 공부하는 친구',
+              const Text('함께하는 친구',
                   style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: AppColors.goldLight)),
               const SizedBox(height: 6),
               Row(
@@ -332,7 +333,7 @@ class _StudyTimerViewState extends State<StudyTimerView> {
             selected: h.id == habit.id,
             showCheckmark: false,
             disabledColor: h.id == habit.id ? AppColors.purpleDeep : AppColors.nightRaised,
-            onSelected: t.idle ? (_) => setState(() => _picked = h.id) : null,
+            onSelected: t.idle ? (_) => t.pickHabit(h.id) : null,
             selectedColor: AppColors.purpleDeep,
             backgroundColor: AppColors.nightRaised,
             labelStyle: TextStyle(color: h.id == habit.id ? AppColors.goldLight : AppColors.text, fontSize: 13),
@@ -397,7 +398,7 @@ class _StudyTimerViewState extends State<StudyTimerView> {
                             fontFamily: AppTheme.pixelFont, fontSize: 17, fontWeight: FontWeight.w700, color: AppColors.text)),
                     SizedBox(width: 8),
                     Flexible(
-                      child: Text('같이 공부할 친구를 골라요 · 최대 ${StudyTimer.maxFriends}마리',
+                      child: Text('함께할 친구를 골라요 · 최대 ${StudyTimer.maxFriends}마리',
                           style: TextStyle(fontSize: 12, color: AppColors.textMuted)),
                     ),
                   ],
@@ -525,7 +526,7 @@ class _StudyTimerViewState extends State<StudyTimerView> {
                   crossAxisAlignment: CrossAxisAlignment.baseline,
                   textBaseline: TextBaseline.alphabetic,
                   children: [
-                    Text('공부 소리',
+                    Text('집중 소리',
                         style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: AppColors.purpleSoft)),
                     SizedBox(width: 8),
                     Flexible(
@@ -573,7 +574,7 @@ class _StudyTimerViewState extends State<StudyTimerView> {
               ]),
               const SizedBox(height: 10),
               const Text(
-                '끝내면 집중한 시간만 오늘 공부 기록에 쌓여요 (쉬는 시간은 빼고). 챗봇 체크인 때 미리 채워 줘요. '
+                '끝내면 집중한 시간만 오늘 그 습관 기록에 쌓여요 (쉬는 시간은 빼고). 챗봇 체크인 때 미리 채워 줘요. '
                 '한 번에 최대 ${StudyTimer.maxMinutes ~/ 60}시간 · 앱을 닫아도 이어서 재요.',
                 style: TextStyle(fontSize: 11, height: 1.6, color: AppColors.textMuted),
               ),

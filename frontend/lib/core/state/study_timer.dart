@@ -83,6 +83,9 @@ class StudyTimer extends ChangeNotifier {
   /// 같이 공부하는 몬스터 uid (최대 [maxFriends]). 비어 있으면 화면이 대화 상대를 쓴다.
   List<String> friends = [];
 
+  /// 목록에서 마지막에 고른 습관 (다음에 열면 그것부터).
+  String? pickedHabitId;
+
   // ---------- 재는 중 ----------
   /// 재고 있는 습관 (없으면 쉬는 중).
   String? habitId;
@@ -167,6 +170,7 @@ class StudyTimer extends ChangeNotifier {
       if (raw == null) return;
       final j = jsonDecode(raw) as Map<String, dynamic>;
       habitId = j['habitId'] as String?;
+      pickedHabitId = j['pickedHabitId'] as String?;
       serverTimerId = j['serverTimerId'] as int?;
       startedAt = j['startedAt'] == null ? null : DateTime.parse(j['startedAt'] as String);
       pausedAt = j['pausedAt'] == null ? null : DateTime.parse(j['pausedAt'] as String);
@@ -227,6 +231,11 @@ class StudyTimer extends ChangeNotifier {
 
   void setFriends(List<String> uids) {
     friends = uids.take(maxFriends).toList();
+    _changed();
+  }
+
+  void pickHabit(String id) {
+    pickedHabitId = id;
     _changed();
   }
 
@@ -307,6 +316,7 @@ class StudyTimer extends ChangeNotifier {
     store
         .write(jsonEncode({
           'habitId': habitId,
+          'pickedHabitId': pickedHabitId,
           'serverTimerId': serverTimerId,
           'startedAt': startedAt?.toIso8601String(),
           'pausedAt': pausedAt?.toIso8601String(),
