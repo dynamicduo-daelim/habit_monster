@@ -183,4 +183,7 @@ class AppColors {
   static const Color gradeGoodInk = Color(0xFF4A3E99);
   static const Color gradeLowBg = Color(0xFFFDEBD8); // "조금 아쉬워" 알약
   static const Color gradeLowInk = Color(0xFF9A4F0E);
+
+  // 루틴몬 교감 창 아래 판 (12-08 — 흰 칸들이 떠 보이게 옅은 보라)
+  static const Color monsterSheet = Color(0xFFE9E4F8);
 }

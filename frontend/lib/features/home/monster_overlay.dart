@@ -462,7 +462,8 @@ class _MonsterOverlayState extends State<MonsterOverlay> {
       // 밝은 판 (12-08 시안 — 홈 · 습관과 같은 흰 판, 전엔 남색 · 갈색 칸)
       child: Container(
         decoration: const BoxDecoration(
-          color: AppColors.homePanel,
+          // 아래 판은 옅은 보라 (12-08 "너무 흰색이라 이질감") — 흰 칸들이 그 위에 떠 보이게
+          color: AppColors.monsterSheet,
           borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
         ),
         clipBehavior: Clip.antiAlias,
@@ -477,7 +478,13 @@ class _MonsterOverlayState extends State<MonsterOverlay> {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     // 맨 위 필드 장면 + 그 위 검정 반투명 머리줄 (12-08 시안 그대로)
-                    _stage(cat),
+                    // 머리줄은 무대 밖에 얹는다 — 공놀이 중엔 무대가 손가락을 먼저 가져가서 닫기가 안 눌렸다 (12-08 버그)
+                    Stack(
+                      children: [
+                        _stage(cat),
+                        Positioned(left: 12, right: 12, top: 12, child: _titleBar(cat)),
+                      ],
+                    ),
                     Padding(
                       padding: const EdgeInsets.fromLTRB(14, 14, 14, 0),
                       child: Column(
@@ -490,7 +497,8 @@ class _MonsterOverlayState extends State<MonsterOverlay> {
                     switch (_tab) {
                       _Tab.feed => _feedPanel(s),
                       _Tab.play => _playPanel(),
-                      _Tab.pet => _petPanel(),
+                      // 쓰다듬기는 아래 칸 없이 (12-08 "했다 표시가 굳이") — 무대 아래 띠 안내 · 도장으로 충분
+                      _Tab.pet => const SizedBox.shrink(),
                     },
                     const SizedBox(height: 14),
                     Row(
@@ -782,8 +790,6 @@ class _MonsterOverlayState extends State<MonsterOverlay> {
                     child: CustomPaint(painter: _AimPainter(from: _heldBall(size), to: _aim!)),
                   ),
                 ),
-              // 머리줄 (이름 · Lv · 분야 · 닫기) — 장면 위에 떠 있다
-              Positioned(left: 12, right: 12, top: 12, child: _titleBar(cat)),
               // 대사 말풍선
               Positioned(
                 left: 12,
@@ -970,9 +976,8 @@ class _MonsterOverlayState extends State<MonsterOverlay> {
     return Container(
       padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
       decoration: BoxDecoration(
-        color: AppColors.habitPanel,
+        color: AppColors.statPage, // 보라 판 위 한 톤 밝은 카드 — 안의 흰 칸이 떠 보이게
         borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: AppColors.habitLine, width: 2),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1129,38 +1134,6 @@ class _MonsterOverlayState extends State<MonsterOverlay> {
               done: m.playedToday),
           const Spacer(),
           Text('던진 횟수 $_throws', style: const TextStyle(fontSize: 12, color: AppColors.habitMuted)),
-        ],
-      ),
-    );
-  }
-
-  Widget _petPanel() {
-    if (m.pettedToday) {
-      return _panel('쓰다듬기', '내일 또 쓰다듬어 주세요', Align(alignment: Alignment.centerLeft, child: _tag('오늘 쓰다듬기 완료!', done: true)));
-    }
-    return _panel(
-      '쓰다듬기',
-      '하루 1번 · 호감도 +${Economy.petAffectionGain}',
-      Row(
-        children: [
-          Text('${_rubProg.round()}%',
-              style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: AppColors.purpleDeep)),
-          const SizedBox(width: 10),
-          Expanded(
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(6),
-              child: Container(
-                height: 12,
-                color: AppColors.habitSoft,
-                alignment: Alignment.centerLeft,
-                child: FractionallySizedBox(
-                  widthFactor: _rubProg / 100,
-                  heightFactor: 1,
-                  child: const ColoredBox(color: AppColors.tierHigh),
-                ),
-              ),
-            ),
-          ),
         ],
       ),
     );

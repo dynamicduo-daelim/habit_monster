@@ -184,9 +184,11 @@ void main() {
     expect(spark.affection, aff + Economy.playAffectionGain);
     expect(find.text('던진 횟수 2'), findsOneWidget);
 
-    // 타이머 정리
+    // 공놀이 중에도 닫기(X)가 눌린다 (12-08 버그: 무대가 손가락을 먼저 가져가 안 닫혔음)
     await tester.pump(const Duration(seconds: 6));
     await tester.tap(find.bySemanticsLabel('닫기').first);
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.byKey(const ValueKey('play_stage')), findsNothing);
     await tester.pump(const Duration(seconds: 6));
   });
 
