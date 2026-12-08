@@ -46,6 +46,26 @@ void main() {
     });
   });
 
+  test('열기 상태는 계정별 — 새 계정으로 시험한 뒤 원래 계정은 전부 열린 그대로 (12-08)', () async {
+    final u = Unlocks(MemoryUnlockStore());
+    await u.use('old');
+    expect(u.isOpen(Feature.dex), isTrue);
+    await u.use('new');
+    await u.startFresh(10);
+    expect(u.isOpen(Feature.dex), isFalse);
+    await u.use('old');
+    expect(u.fresh, isFalse);
+    expect(u.isOpen(Feature.dex), isTrue);
+    await u.use('new');
+    expect(u.isOpen(Feature.dex), isFalse);
+
+    // 읽기가 끝나기 전에 새로 시작해도 덮어쓰지 않는다
+    final loading = u.use('slow');
+    await u.startFresh(1);
+    await loading;
+    expect(u.fresh, isTrue);
+  });
+
   testWidgets('새로 시작한 사람: 아래 탭 5칸은 보이고 잠긴 칸은 누르면 조건 안내 → 체크인하면 "필드" 축하 창 → 보러 가기 → 필드 탭', (tester) async {
     tester.view.physicalSize = const Size(390, 844);
     tester.view.devicePixelRatio = 1;
