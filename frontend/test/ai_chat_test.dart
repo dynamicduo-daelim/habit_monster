@@ -135,6 +135,22 @@ void main() {
       expect(c.messages.where((m) => m.text.contains('오늘 했어?')), hasLength(1));
     });
 
+    test('"목표보다 더 했어"는 숫자를 말하지 않고, 기록은 목표의 1.5배 (12-08)', () async {
+      final s = GameState.sample(gold: 1240, balls: 1);
+      final repo = _FakeAiRepo(s, (_) => const InterpretResult(reply: '', answers: {}));
+      final c = ChatController(state: s, repository: repo);
+      await c.start();
+      await c.answer(true); // 아침 러닝 30분
+      await c.sendMore();
+      final texts = c.messages.map((m) => m.text).toList();
+      expect(texts, containsAllInOrder(['목표보다 더 했어', '30분보다 더 했구나!']));
+      expect(texts.where((t) => t.contains('45')), isEmpty);
+      expect(repo.calls, isEmpty); // AI에 보내지 않는다
+      await c.answer(false);
+      await c.answer(false);
+      expect(s.todayRecords['h1'], 45.0);
+    });
+
     test('위기 신호(safety)면 다음 습관으로 넘어가지 않는다', () async {
       final s = GameState.sample(gold: 1240, balls: 1);
       final repo =

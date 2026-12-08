@@ -554,7 +554,7 @@ class _ChatScreenState extends State<ChatScreen> {
               excludeSemantics: true,
               child: GestureDetector(
                 behavior: HitTestBehavior.opaque,
-                onTap: c.busy ? null : () => c.sendText(r == '목표보다 더 했어' && h != null && m != null ? '${n(h.target * 1.5)}${m.unit} 했어' : r),
+                onTap: c.busy ? null : () => r == '목표보다 더 했어' ? c.sendMore() : c.sendText(r),
                 child: Container(
                   padding: const EdgeInsets.symmetric(horizontal: 12),
                   alignment: Alignment.center,

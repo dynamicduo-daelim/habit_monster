@@ -317,6 +317,21 @@ class ChatController extends ChangeNotifier {
     await _record(v);
   }
 
+  /// "목표보다 더 했어": 숫자를 말하지 않았으니 대화에는 숫자를 만들지 않는다 (12-08).
+  /// 기록은 목표의 1.5배에 가장 가까운 선택지 — 선택지가 있으면 목표보다 큰 것 중에서 고른다.
+  Future<void> sendMore() async {
+    final h = currentHabit;
+    final m = currentMeasure;
+    if (h == null || m == null || step != ChatStep.amount || busy) return;
+    messages.add(ChatMessage.me('목표보다 더 했어'));
+    final want = h.target * 1.5;
+    final above = [for (final o in state.checkinOptions[h.id] ?? const <double>[]) if (o > h.target) o]
+      ..sort((a, b) => (a - want).abs().compareTo((b - want).abs()));
+    _answers[h.id] = above.firstOrNull ?? state.recordableValue(h, want);
+    messages.add(ChatMessage.bot(await _think(SynchronousFuture('${formatNum(h.target)}${m.unit}보다 더 했구나!'))));
+    await _ask(_habitIndex + 1);
+  }
+
   /// 답 하나를 임시로 적고, 미리 계산한 점수로 반응한다 (골드는 확정 때).
   Future<void> _record(double raw) async {
     final h = currentHabit!;
