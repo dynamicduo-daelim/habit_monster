@@ -207,14 +207,15 @@ class _ExploreViewState extends State<ExploreView> {
                       const Positioned.fill(
                         child: PixelImage(AppAssets.homeField, fit: BoxFit.cover, alignment: Alignment(0, 0.2)),
                       ),
-                      Positioned(left: 10, top: 10, child: _pips(s)),
+                      // 머리줄 (12-08): ◀ 채팅으로 · 탐색 남은 횟수 · 골드 — 대화 상대 머리글 대신
+                      Positioned(left: 12, right: 12, top: 12, child: _topBar(s)),
                       if (_phase == _Phase.done && r?.kind == CatchKind.newMonster)
-                        Positioned(right: 10, top: 10, child: _newBadge('NEW!')),
+                        Positioned(right: 12, top: 68, child: _newBadge('NEW!')),
                       // 처음 만난 종: 잡기 전이어도 도감에 올라간다 (API 명세 v5 newlySeen)
                       if (_phase == _Phase.appear && _e.newlySeen)
-                        Positioned(right: 10, top: 10, child: _newBadge('도감 등록!')),
+                        Positioned(right: 12, top: 68, child: _newBadge('도감 등록!')),
                       if (_phase == _Phase.done && _e.alreadyOwned)
-                        Positioned(right: 10, top: 10, child: _goldBadge(_e.gold)),
+                        Positioned(right: 12, top: 68, child: _goldBadge(_e.gold)),
                       Positioned(
                         left: 0,
                         right: 0,
@@ -277,14 +278,14 @@ class _ExploreViewState extends State<ExploreView> {
                         Positioned(
                           left: 0,
                           right: 0,
-                          top: 52,
+                          top: 76,
                           child: Center(child: _searchBadge()),
                         ),
                       if (_banner != null)
                         Positioned(
                           left: 0,
                           right: 0,
-                          top: 52,
+                          top: 76,
                           child: Center(child: _resultBanner(_banner!)),
                         ),
                       // 흔들리는 성실볼
@@ -306,73 +307,60 @@ class _ExploreViewState extends State<ExploreView> {
                 );
               }),
             ),
+            // 아래 흰 판 (12-08 — 홈 · 습관과 같은 밝은 판): 한 줄 안내 + 버튼
             Container(
-              padding: const EdgeInsets.all(12),
+              padding: EdgeInsets.fromLTRB(16, 18, 16, 14 + MediaQuery.paddingOf(context).bottom),
               decoration: const BoxDecoration(
-                color: AppColors.nightDeep,
-                border: Border(top: BorderSide(color: AppColors.nightLine, width: 3)),
+                color: AppColors.homePanel,
+                borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
               ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Stack(
-                    children: [
-                      Container(
-                        width: double.infinity,
-                        constraints: const BoxConstraints(minHeight: 64),
-                        padding: const EdgeInsets.all(12),
-                        decoration: BoxDecoration(
-                          color: AppColors.cream,
-                          border: Border.all(color: AppColors.ink, width: 4),
-                          boxShadow: const [BoxShadow(color: AppColors.ink, offset: Offset(4, 4))],
-                        ),
-                        child: Text(_line(s),
-                            style: const TextStyle(fontSize: 12.5, height: 1.8, color: AppColors.brownText)),
-                      ),
-                      Positioned(
-                        right: 14,
-                        bottom: 8,
-                        child: Opacity(
-                          opacity: widget.bobUp ? 0 : 1,
-                          child: const Text('▼', style: TextStyle(fontSize: 11, color: AppColors.red)),
-                        ),
-                      ),
-                    ],
+                  ConstrainedBox(
+                    constraints: const BoxConstraints(minHeight: 44),
+                    child: Text(_line(s),
+                        style: const TextStyle(
+                            fontSize: 14, height: 1.6, fontWeight: FontWeight.w700, color: AppColors.purpleDeep)),
                   ),
-                  const SizedBox(height: 10),
+                  const SizedBox(height: 12),
                   AbsorbPointer(
                     absorbing: _phase == _Phase.searching || _phase == _Phase.throwing || _phase == _Phase.popup,
                     child: Row(
                       children: [
                         SizedBox(
-                          width: 60,
-                          child: PixelButton(
-                            label: '그만',
-                            onPressed: _c.leaveExplore,
-                            color: AppColors.parchment,
-                            shadowColor: AppColors.parchmentShadow,
-                            textColor: AppColors.brownText,
-                            fontSize: 12,
-                            padding: EdgeInsets.zero,
-                          ),
+                          width: 84,
+                          child: _PillButton(label: '그만', onTap: _c.leaveExplore, filled: false),
                         ),
-                        if (_phase == _Phase.appear) ...[
-                          const SizedBox(width: 8),
-                          Expanded(child: _throwButton(s)),
-                        ],
                         const SizedBox(width: 8),
                         Expanded(
-                          child: PixelButton(
-                            label: noEnc ? '오늘 탐색 끝!' : '다시 탐색 (${s.encountersLeft}회)',
-                            onPressed: noEnc ? null : _c.explore,
-                            textColor: AppColors.brownText,
-                            fontSize: 12.5,
-                            padding: const EdgeInsets.symmetric(horizontal: 4),
-                          ),
+                          child: _phase == _Phase.appear
+                              ? _throwButton(s)
+                              : _PillButton(
+                                  label: noEnc ? '오늘 탐색 끝!' : '다시 탐색 (${s.encountersLeft}회)',
+                                  onTap: noEnc ? null : _c.explore,
+                                ),
                         ),
                       ],
                     ),
                   ),
+                  // 몬스터가 나와 있을 때: 던지지 않고 다른 친구 찾기는 작은 글자로
+                  if (_phase == _Phase.appear && !noEnc)
+                    Semantics(
+                      button: true,
+                      excludeSemantics: true,
+                      label: '다시 탐색 (${s.encountersLeft}회)',
+                      child: GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        onTap: _c.explore,
+                        child: Padding(
+                          padding: const EdgeInsets.only(top: 12),
+                          child: Text('다시 탐색 (${s.encountersLeft}회)',
+                              textAlign: TextAlign.center,
+                              style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700, color: AppColors.purple)),
+                        ),
+                      ),
+                    ),
                 ],
               ),
             ),
@@ -428,24 +416,11 @@ class _ExploreViewState extends State<ExploreView> {
   /// 볼 던지기 (볼이 없으면 "볼 사기").
   Widget _throwButton(GameState s) {
     final empty = s.balls <= 0;
-    return PixelButton(
-      label: empty ? '볼 사기' : '볼 던지기',
-      onPressed: _throw,
-      color: AppColors.ballOfferBg,
-      shadowColor: AppColors.purple,
-      padding: const EdgeInsets.symmetric(horizontal: 4),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          const PixelImage(AppAssets.seongsilBall, height: 22),
-          const SizedBox(width: 5),
-          Flexible(
-            child: Text(empty ? '볼 사기' : '던지기 ×${s.balls}',
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: AppColors.brownText)),
-          ),
-        ],
-      ),
+    return _PillButton(
+      label: empty ? '볼 사기' : '던지기 ×${s.balls}',
+      onTap: _throw,
+      gold: true,
+      leading: const PixelImage(AppAssets.seongsilBall, height: 22),
     );
   }
 
@@ -478,29 +453,135 @@ class _ExploreViewState extends State<ExploreView> {
         ),
       );
 
-  Widget _pips(GameState s) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-      decoration: BoxDecoration(
-        color: AppColors.cream,
-        border: Border.all(color: AppColors.ink, width: 3),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          const Text('탐색', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: AppColors.brownText)),
-          for (var i = 0; i < Economy.encountersPerDay; i++) ...[
-            const SizedBox(width: 6),
-            Container(
-              width: 10,
-              height: 10,
+  /// 머리줄: ◀(채팅으로) · "탐색 ●●○ n회 남음" · 골드.
+  Widget _topBar(GameState s) {
+    const glass = Color(0xC70F0D1C); // nightDeep 78%
+    return Row(
+      children: [
+        Semantics(
+          button: true,
+          label: '채팅으로',
+          excludeSemantics: true,
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: _c.leaveExplore,
+            child: Container(
+              width: 44,
+              height: 44,
+              alignment: Alignment.center,
               decoration: BoxDecoration(
-                color: i < s.encountersLeft ? AppColors.green : AppColors.goalTagBorder,
-                border: Border.all(color: AppColors.ink, width: 2),
+                color: glass,
+                shape: BoxShape.circle,
+                border: Border.all(color: AppColors.nightLine2, width: 2),
               ),
+              child: const Text('◀', style: TextStyle(fontSize: 14, color: AppColors.text)),
             ),
-          ],
-        ],
+          ),
+        ),
+        const SizedBox(width: 8),
+        Expanded(
+          child: Container(
+            height: 40,
+            padding: const EdgeInsets.symmetric(horizontal: 14),
+            decoration: BoxDecoration(color: glass, borderRadius: BorderRadius.circular(20)),
+            child: Row(
+              children: [
+                const Text('탐색',
+                    style: TextStyle(
+                        fontFamily: AppTheme.pixelFont, fontSize: 15, fontWeight: FontWeight.w700, color: AppColors.offWhite)),
+                const SizedBox(width: 8),
+                for (var i = 0; i < Economy.encountersPerDay; i++) ...[
+                  if (i > 0) const SizedBox(width: 4),
+                  Container(
+                    width: 10,
+                    height: 10,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: i < s.encountersLeft ? AppColors.gold : null,
+                      border: i < s.encountersLeft ? null : Border.all(color: AppColors.textMuted, width: 2),
+                    ),
+                  ),
+                ],
+                const SizedBox(width: 8),
+                Flexible(
+                  child: Text('${s.encountersLeft}회 남음',
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontSize: 12, color: AppColors.purpleSoft)),
+                ),
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(width: 8),
+        Container(
+          height: 40,
+          padding: const EdgeInsets.symmetric(horizontal: 12),
+          alignment: Alignment.center,
+          decoration: BoxDecoration(color: AppColors.white, borderRadius: BorderRadius.circular(20)),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const CoinIcon(size: 14),
+              const SizedBox(width: 5),
+              Text('${s.gold}',
+                  style: const TextStyle(
+                      fontFamily: AppTheme.pixelFont, fontSize: 14, fontWeight: FontWeight.w700, color: AppColors.goldDeep)),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// 탐색 판의 둥근 버튼: 진한 보라(기본) · 금색([gold], 던지기) · 테두리만([filled] false, 그만).
+class _PillButton extends StatelessWidget {
+  const _PillButton({required this.label, required this.onTap, this.filled = true, this.gold = false, this.leading});
+  final String label;
+  final VoidCallback? onTap;
+  final bool filled;
+  final bool gold;
+  final Widget? leading;
+
+  @override
+  Widget build(BuildContext context) {
+    final off = onTap == null;
+    final Color bg = !filled ? AppColors.white : (off ? AppColors.habitSoft : (gold ? AppColors.gold : AppColors.purpleDeep));
+    final Color ink = !filled ? AppColors.habitMuted : (off ? AppColors.habitMuted : (gold ? AppColors.purpleDeep : AppColors.white));
+    return Semantics(
+      button: true,
+      enabled: !off,
+      label: label,
+      excludeSemantics: true,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: onTap,
+        child: Container(
+          height: 52,
+          alignment: Alignment.center,
+          padding: const EdgeInsets.symmetric(horizontal: 8),
+          decoration: BoxDecoration(
+            color: bg,
+            borderRadius: BorderRadius.circular(26),
+            border: !filled
+                ? Border.all(color: AppColors.habitLine, width: 2)
+                : gold
+                    ? Border.all(color: AppColors.purpleDeep, width: 3)
+                    : null,
+            boxShadow: gold && !off ? const [BoxShadow(color: AppColors.purpleDeep, offset: Offset(0, 3))] : null,
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (leading != null) ...[leading!, const SizedBox(width: 6)],
+              Flexible(
+                child: Text(label,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: ink)),
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }

@@ -142,17 +142,17 @@ void main() {
     expect(find.text('간식 주기'), findsOneWidget); // 기본 칸 = 간식
     expect(find.textContaining('진화까지'), findsNothing); // 진화 안내는 보여 주지 않는다
 
-    // 대화 상대(m2 찌릿 쥐)가 대상. 물약은 누르기만 하면 안 먹고, 몬스터에게 끌어다 놓으면 먹는다 → +20 EXP
+    // 대화 상대(m2 찌릿 쥐)가 대상. 물약은 누르면 바로 먹는다 (12-08) → +20 EXP, 끌어다 놓아도 먹는다 → 또 +20
     final spark = state.monsterByUid('m2')!;
     final expBefore = spark.exp;
     await tester.tap(find.byKey(const ValueKey('feed_s')));
     await tester.pump();
-    expect(spark.exp, expBefore);
-    expect(find.text('그거 나 주는 거야? 이쪽으로 끌어 줘!'), findsOneWidget);
-    await dragTo(tester, tester.getCenter(find.byKey(const ValueKey('feed_s'))),
-        tester.getCenter(find.bySemanticsLabel('찌릿 쥐 톡 건드리기')));
     expect(spark.exp, (expBefore + 20) % 125);
     expect(find.text('냠냠! 맛있다!'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 2));
+    await dragTo(tester, tester.getCenter(find.byKey(const ValueKey('feed_s'))),
+        tester.getCenter(find.bySemanticsLabel('찌릿 쥐 톡 건드리기')));
+    expect(spark.exp, (expBefore + 40) % 125);
     await tester.pump(const Duration(seconds: 2));
 
     // 놀아주기 → 무대를 휙 밀면 공이 날아가고, 몬스터가 잡으면 호감도 +1 (오늘 처음만)
@@ -184,9 +184,11 @@ void main() {
     expect(spark.affection, aff + Economy.playAffectionGain);
     expect(find.text('던진 횟수 2'), findsOneWidget);
 
-    // 타이머 정리
+    // 공놀이 중에도 닫기(X)가 눌린다 (12-08 버그: 무대가 손가락을 먼저 가져가 안 닫혔음)
     await tester.pump(const Duration(seconds: 6));
     await tester.tap(find.bySemanticsLabel('닫기').first);
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.byKey(const ValueKey('play_stage')), findsNothing);
     await tester.pump(const Duration(seconds: 6));
   });
 
@@ -303,5 +305,37 @@ void main() {
     expect(monkey.exp, (expBefore + 20) % 125);
     expect(find.text('여기로 끌어다 놓아요'), findsNothing);
     await tester.pump(const Duration(seconds: 4));
+  });
+
+  testWidgets('오늘 쿠키를 먹은 몬스터: 쿠키 칸은 흐리고 못 준다, 쿠키만 없으면 상점 안내도 없음 (#41)', (tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final state = GameState.sample(gold: 1240, balls: 1);
+    final monkey = state.monsterByUid('m1')!..fedToday = true;
+    state.inventory
+      ..['s'] = 1
+      ..['m'] = 1
+      ..['l'] = 1
+      ..['cookie'] = 0;
+    await tester.pumpWidget(withGame(state, const MaterialApp(home: MainShell(initialTab: MainShell.homeTab))));
+    await tester.pump();
+    await tester.runAsync(() async {
+      for (final e in find.byType(Image).evaluate()) {
+        await precacheImage((e.widget as Image).image, e);
+      }
+    });
+    await tester.pump();
+    await tester.tap(find.bySemanticsLabel('불씨 원숭이 정보 보기'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.bySemanticsLabel('쿠키, 오늘은 먹었어요'), findsOneWidget);
+    expect(find.text('간식이 부족해요? 상점 가기 ▶'), findsNothing);
+    final aff = monkey.affection;
+    await tester.tap(find.byKey(const ValueKey('feed_cookie')));
+    await tester.pump();
+    expect(find.text('오늘은 먹었어요 · 내일 또!'), findsOneWidget);
+    expect(monkey.affection, aff);
+    await tester.pump(const Duration(seconds: 6));
   });
 }

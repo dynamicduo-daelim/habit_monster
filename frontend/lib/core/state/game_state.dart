@@ -795,6 +795,13 @@ class GameState extends ChangeNotifier {
     inventory.updateAll((id, _) => counts[id] ?? 0);
   }
 
+  /// 오늘 그 습관을 했는지 (통계 "습관별 성적", 12-08): 기록 없으면 null, 점수가 났으면(OX는 "했어") true.
+  bool? doneToday(Habit h) {
+    final v = todayRecords[h.id];
+    if (v == null) return null;
+    return measureOf(h).isOX ? v > 0 : (rewardedScoreOf(h) ?? 0) > 0;
+  }
+
   /// `GET /me/today`가 체크인 후일 때: 습관 id → 보상 기준 값 · 점수, 반영된 습관.
   /// 기록 값은 첫 제출 값이다 (다시 체크한 최신 값은 3-3단계의 `GET /checkins/today`에서).
   void applyToday({required Map<String, double> values, required Map<String, int> scores, required Set<String> counted}) {

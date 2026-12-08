@@ -6,6 +6,7 @@ import '../api/api_exception.dart';
 import '../constants/economy.dart';
 import 'game_repository.dart';
 import 'game_state.dart';
+import 'habit_history.dart';
 import 'study_timer.dart';
 import 'surprise_seen.dart';
 
@@ -20,10 +21,26 @@ import 'surprise_seen.dart';
 /// - 습관 `id` = 서버 `habitId` 문자열, 측정 항목 = `GET /measure-types`의 (카테고리, 순서) ↔ `measureTypeId`
 /// - 아이템 = [Catalog.itemByServerCode]
 class HttpGameRepository implements GameRepository, TimerRemote {
-  HttpGameRepository(this.state, this.api);
+  HttpGameRepository(this.state, this.api, {HabitHistoryStore? history}) : history = history ?? SecureHabitHistory();
 
   final GameState state;
   final ApiClient api;
+
+  /// 습관별 날짜 기록 (기기 안, 12-08) — 서버 통계에 습관별 7일이 생기기 전까지.
+  final HabitHistoryStore history;
+
+  String _dateKey(DateTime d) =>
+      '${d.year}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
+
+  /// 오늘 체크 결과를 기기 기록에 남긴다 (체크인 · 다시 체크 · 불러오기 뒤). 기록이 없으면 그대로.
+  Future<void> _rememberToday() async {
+    final day = <String, bool>{
+      for (final h in state.habits)
+        if (state.doneToday(h) case final done?) h.id: done,
+    };
+    if (day.isEmpty) return;
+    await history.remember(_businessDate ?? _dateKey(DateTime.now()), day);
+  }
 
   static const _periodCodes = ['D7', 'D30', 'D100'];
 
@@ -172,6 +189,8 @@ class HttpGameRepository implements GameRepository, TimerRemote {
       pettedToday: actions['pet'] as bool,
       playedToday: actions['play'] as bool,
       draggedToday: actions['drag'] as bool? ?? false,
+      // 오늘 쿠키를 먹었는지 (#41) — 서버가 아직 안 주면 false, 그때는 줄 때 409를 받아 표시한다
+      fedToday: actions['feed'] as bool? ?? false,
     );
   }
 
@@ -252,6 +271,7 @@ class HttpGameRepository implements GameRepository, TimerRemote {
           c['categoryCode'] as String: _expTotal(c['levelAfter'] as int, c['expInLevel'] as int),
       },
     );
+    _rememberToday();
     return DailyCheckinResult(
       scores: [
         for (final h in hs)
@@ -283,6 +303,7 @@ class HttpGameRepository implements GameRepository, TimerRemote {
     final values = {for (final h in hs) '${h['habitId']}': (h['value'] as num).toDouble()};
     final scores = {for (final h in hs) '${h['habitId']}': h['score'] as int};
     state.applyRecheck(values: values, scores: scores);
+    _rememberToday();
     return DailyCheckinResult(
       scores: [
         for (final h in hs)
@@ -651,7 +672,31 @@ class HttpGameRepository implements GameRepository, TimerRemote {
             c['code'] as String:
                 CategoryLevel(c['level'] as int, c['expInLevel'] as int, c['expRequired'] as int? ?? 0),
       },
+      habits: res['habits'] is List ? _habitWeeksFromServer(res['habits'] as List) : await _habitWeeksFromDevice(),
     );
+  }
+
+  /// 습관별 최근 7일 — 명세에 아직 없음 (제안 docs/제안/2026-12-08-통계-습관별-7일.md). 서버가 주면 그 값.
+  List<HabitWeek> _habitWeeksFromServer(List raw) => [
+        for (final h in raw.cast<Map<String, dynamic>>())
+          HabitWeek(
+            habitId: '${h['habitId']}',
+            name: h['name'] as String,
+            categoryId: h['categoryCode'] as String,
+            days: [for (final d in (h['last7Days'] as List).cast<Map<String, dynamic>>()) d['done'] as bool?],
+          ),
+      ];
+
+  /// 서버가 아직 안 주면: 기기에 쌓인 기록(앱을 쓴 날만) + 오늘. 기록 없는 날은 null.
+  Future<List<HabitWeek>> _habitWeeksFromDevice() async {
+    await _rememberToday();
+    final days = await history.read();
+    final today = _businessDate != null ? DateTime.parse(_businessDate!) : DateTime.now();
+    final keys = [for (var i = 6; i >= 0; i--) _dateKey(today.subtract(Duration(days: i)))];
+    return [
+      for (final h in state.habits)
+        HabitWeek(habitId: h.id, name: h.name, categoryId: h.categoryId, days: [for (final k in keys) days[k]?[h.id]]),
+    ];
   }
 
   // ---------- 아직 앱 안에서 계산 (서버에 저장되지 않음) ----------

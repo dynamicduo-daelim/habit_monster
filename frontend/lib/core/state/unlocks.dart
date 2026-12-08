@@ -9,7 +9,7 @@ enum Feature {
   bag('가방', '잡은 루틴몬과 산 물건이 들어 있어요. 필드로 꺼내거나 넣을 수 있어요.', '루틴몬을 2마리 모으면 열려요'),
   gift('선물함', '퀘스트를 깨면 보상이 여기 쌓여요. 눌러서 받아요.', '퀘스트를 깨면 열려요'),
   dex('도감', '만난 루틴몬이 기록돼요. 많이 모으면 새 카테고리를 열 수 있어요.', '시작하고 3일째에 열려요'),
-  stats('통계', '연속 출석과 성실도 그래프, 카테고리 레벨을 볼 수 있어요.', '시작하고 3일째에 열려요');
+  stats('통계', '습관별 성적과 성실도 그래프, 연속 출석을 볼 수 있어요.', '챗봇과 오늘 습관을 체크하면 열려요');
 
   const Feature(this.label, this.description, this.lockHint);
   final String label;
@@ -145,7 +145,8 @@ class Unlocks extends ChangeNotifier {
       Feature.bag: s.monsters.length >= 2,
       Feature.gift: s.hasPendingGift,
       Feature.dex: days >= 2,
-      Feature.stats: days >= 2,
+      // 통계는 처음부터 보이는 게 좋아서 첫 체크인을 마치면 바로 (12-08, 전엔 3일째)
+      Feature.stats: s.checkedInToday || days >= 1,
     };
     final opened = [
       for (final f in Feature.values)

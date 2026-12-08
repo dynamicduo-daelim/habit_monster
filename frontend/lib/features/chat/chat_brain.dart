@@ -69,7 +69,7 @@ class ScriptedChatBrain implements ChatBrain {
         ? ''
         : " (점수가 높은 3개만 반영돼서 ${skipped.map((n) => "'$n'").join(', ')}${josaEunNeun(skipped.last)} 이번엔 빠졌어)";
     return SynchronousFuture('오늘 체크 끝! 오늘의 성실도는 ${r.countedScore}/$maxScore야.$skippedText'
-        ' 탐색 ${r.exploreCount}번 할 수 있어. 같이 갈래?');
+        ' 탐색 ${r.exploreCount}번 할 수 있어. 위에 나침반을 눌러 봐!');
   }
 
   @override
