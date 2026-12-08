@@ -58,7 +58,7 @@ class _HabitMonsterAppState extends State<HabitMonsterApp> {
     prefsStore: widget.loginPrefs,
   );
   late final StudyTimer _timer = StudyTimer(store: widget.timerStore);
-  late final Unlocks _unlocks = Unlocks(widget.unlockStore ?? MemoryUnlockStore())..load();
+  late final Unlocks _unlocks = Unlocks(widget.unlockStore ?? MemoryUnlockStore());
 
   late final ChatHistoryStore _chatStore = widget.chatStore ?? MemoryChatHistoryStore();
 
@@ -74,6 +74,7 @@ class _HabitMonsterAppState extends State<HabitMonsterApp> {
     super.initState();
     // 서버가 "날짜가 바뀌었다"고 거절하면 오늘 데이터를 다시 불러온다
     widget.api?.onBusinessDateChanged = () => _repository.load();
+    _auth.addListener(() => _unlocks.use(_auth.session?.userId)); // 단계별 열기는 계정별
     _auth.restore();
     _timer.restore();
   }

@@ -307,6 +307,7 @@ class HttpGameRepository implements GameRepository, TimerRemote {
     required List<(String, String)> history,
     required Map<String, double> draft,
     String? askingHabitId,
+    Set<String> askedAgainHabitIds = const {},
   }) async {
     final Map<String, dynamic> res;
     try {
@@ -320,6 +321,7 @@ class HttpGameRepository implements GameRepository, TimerRemote {
           for (final e in draft.entries) {'habitId': int.parse(e.key), 'done': e.value > 0, 'value': e.value},
         ],
         'askingHabitId': askingHabitId == null ? null : int.parse(askingHabitId),
+        'askedAgainHabitIds': [for (final id in askedAgainHabitIds) int.parse(id)],
       }) as Map<String, dynamic>;
     } on ApiException catch (e) {
       if (e.code == 'AI_RATE_LIMITED') return null;

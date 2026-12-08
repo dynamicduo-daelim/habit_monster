@@ -19,45 +19,43 @@ enum Feature {
   final String lockHint;
 }
 
-/// 열린 기능을 기기에 저장하는 곳. 테스트는 [MemoryUnlockStore].
+/// 열린 기능을 계정([user])별로 기기에 저장하는 곳. 테스트는 [MemoryUnlockStore].
 abstract class UnlockStore {
-  Future<Map<String, String>> read();
-  Future<void> write(Map<String, String> values);
+  Future<Map<String, String>> read(String user);
+  Future<void> write(String user, Map<String, String> values);
 }
 
 class MemoryUnlockStore implements UnlockStore {
-  MemoryUnlockStore([Map<String, String>? initial]) : _v = {...?initial};
-  final Map<String, String> _v;
+  final Map<String, Map<String, String>> _v = {};
   @override
-  Future<Map<String, String>> read() async => {..._v};
+  Future<Map<String, String>> read(String user) async => {...?_v[user]};
   @override
-  Future<void> write(Map<String, String> values) async => _v
-    ..clear()
-    ..addAll(values);
+  Future<void> write(String user, Map<String, String> values) async => _v[user] = {...values};
 }
 
 /// 기기 저장 (이미 쓰는 flutter_secure_storage — 새 패키지 없음).
+/// 12-08 전의 계정 구분 없는 값(`unlock.fresh` 등)은 누구 것인지 알 수 없어 읽지 않는다.
 class SecureUnlockStore implements UnlockStore {
   static const _s = FlutterSecureStorage();
   static const _keys = ['unlock.fresh', 'unlock.start', 'unlock.open'];
   @override
-  Future<Map<String, String>> read() async {
+  Future<Map<String, String>> read(String user) async {
     final out = <String, String>{};
     for (final k in _keys) {
-      final v = await _s.read(key: k);
+      final v = await _s.read(key: '$k.$user');
       if (v != null) out[k] = v;
     }
     return out;
   }
 
   @override
-  Future<void> write(Map<String, String> values) async {
+  Future<void> write(String user, Map<String, String> values) async {
     for (final k in _keys) {
       final v = values[k];
       if (v == null) {
-        await _s.delete(key: k);
+        await _s.delete(key: '$k.$user');
       } else {
-        await _s.write(key: k, value: v);
+        await _s.write(key: '$k.$user', value: v);
       }
     }
   }
@@ -74,14 +72,32 @@ class Unlocks extends ChangeNotifier {
   final Set<Feature> _open = {};
   bool loaded = false;
 
+  String _user = '';
+
+  /// 읽는 중에 계정이 바뀌거나 새로 시작하면 늦게 온 값은 버린다.
+  int _version = 0;
+
+  /// 로그인한 계정이 바뀌었다 (로그아웃이면 null): 앞 계정의 상태를 지우고 그 계정 것을 읽는다.
+  Future<void> use(String? user) async {
+    if ((user ?? '') == _user) return;
+    _user = user ?? '';
+    _fresh = false;
+    _open.clear();
+    loaded = false;
+    notifyListeners();
+    await load();
+  }
+
   /// 새로 시작한 사람인지 (아니면 전부 열림).
   bool get fresh => _fresh;
 
   bool isOpen(Feature f) => !_fresh || _open.contains(f);
 
   Future<void> load() async {
+    final version = ++_version;
     try {
-      final v = await _store.read();
+      final v = await _store.read(_user);
+      if (version != _version) return;
       _fresh = v['unlock.fresh'] == '1';
       _startDay = int.tryParse(v['unlock.start'] ?? '') ?? 0;
       _open
@@ -92,6 +108,7 @@ class Unlocks extends ChangeNotifier {
               if (f.name == n) f,
         ]);
     } catch (_) {
+      if (version != _version) return;
       _fresh = false; // 저장소를 못 읽으면 전부 열림
     }
     loaded = true;
@@ -100,7 +117,7 @@ class Unlocks extends ChangeNotifier {
 
   Future<void> _save() async {
     try {
-      await _store.write({
+      await _store.write(_user, {
         if (_fresh) 'unlock.fresh': '1',
         if (_fresh) 'unlock.start': '$_startDay',
         if (_fresh) 'unlock.open': _open.map((f) => f.name).join(','),
@@ -110,6 +127,8 @@ class Unlocks extends ChangeNotifier {
 
   /// 온보딩을 막 마쳤다: 오늘 · 챗봇만 열린 상태로 시작.
   Future<void> startFresh(int dayCount) async {
+    _version++;
+    loaded = true;
     _fresh = true;
     _startDay = dayCount;
     _open.clear();
