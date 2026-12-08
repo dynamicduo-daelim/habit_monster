@@ -134,8 +134,26 @@ class LocalGameRepository implements GameRepository {
       last7Days: week,
       averageRate: done.isEmpty ? null : (done.reduce((a, b) => a + b) / done.length).round(),
       categories: {for (final c in state.pickedCategories) c: state.categoryLevel(c)},
+      habits: [
+        for (final (i, h) in state.habits.indexed)
+          HabitWeek(
+            habitId: h.id,
+            name: h.name,
+            categoryId: h.categoryId,
+            days: [..._sampleHabitDays[i % _sampleHabitDays.length], state.doneToday(h)],
+          ),
+      ],
     );
   }
+
+  /// 시연용 지난 6일 습관 기록 (습관 순서대로 돌려 쓴다).
+  static const List<List<bool?>> _sampleHabitDays = [
+    [true, true, false, true, true, true],
+    [true, false, true, false, false, true],
+    [true, true, true, true, true, true],
+    [false, true, null, true, true, false],
+    [null, null, true, true, false, true],
+  ];
 
   /// 시안의 지난 6일 점수(42 · 55 · 30 · 61 · 48 · 52 / 75)를 달성률 %로.
   static const _sampleRates = [56, 73, 40, 81, 64, 69];

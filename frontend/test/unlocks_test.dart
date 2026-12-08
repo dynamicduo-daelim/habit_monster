@@ -18,7 +18,7 @@ void main() {
       }
     });
 
-    test('새로 시작: 오늘 · 챗봇만 → 체크인하면 필드, 2마리면 가방, 3일째 도감 · 통계, 한 번 열리면 계속', () async {
+    test('새로 시작: 오늘 · 챗봇만 → 체크인하면 필드 · 통계, 2마리면 가방, 3일째 도감, 한 번 열리면 계속', () async {
       final store = MemoryUnlockStore();
       final s = GameState.sample();
       s.monsters.removeRange(1, s.monsters.length); // 처음엔 1마리
@@ -33,11 +33,11 @@ void main() {
       expect(Feature.values.where(u.isOpen), isEmpty);
 
       s.confirmCheckin({'h1': 30, 'h2': 0, 'h3': 0});
-      expect(u.evaluate(s), contains(Feature.field));
+      expect(u.evaluate(s), containsAll([Feature.field, Feature.stats])); // 통계는 첫 체크인 뒤 바로 (12-08)
       expect(u.isOpen(Feature.bag), isFalse);
 
       s.dayCount += 2;
-      expect(u.evaluate(s), containsAll([Feature.dex, Feature.stats]));
+      expect(u.evaluate(s), [Feature.dex]);
 
       // 다시 켜도 그대로 (저장됨)
       final again = Unlocks(store);
@@ -80,11 +80,11 @@ void main() {
     await tester.pump(const Duration(milliseconds: 400));
     await tester.pump();
     expect(find.text('필드'), findsWidgets); // 아래 탭 + 비추기 안내
-    expect(find.byIcon(Icons.lock_rounded), findsNWidgets(2)); // 필드 자물쇠가 풀림
+    expect(find.byIcon(Icons.lock_rounded), findsNWidgets(1)); // 필드 · 통계 자물쇠가 풀림 (통계는 12-08부터 첫 체크인 뒤)
     await tester.tap(find.text('시작하기!'));
     await tester.pump(const Duration(milliseconds: 400));
-    // 체크인으로 선물도 생겨 이어서 선물함 축하 창 → 나중에
-    if (find.text('나중에').evaluate().isNotEmpty) {
+    // 이어서 통계 · (선물이 생겼으면) 선물함 축하 창 → 나중에
+    for (var i = 0; i < 3 && find.text('나중에').evaluate().isNotEmpty; i++) {
       await tester.tap(find.text('나중에'));
       await tester.pump(const Duration(milliseconds: 400));
     }

@@ -9,6 +9,7 @@ import 'package:habit_monster/core/api/api_client.dart';
 import 'package:habit_monster/core/api/api_exception.dart';
 import 'package:habit_monster/core/state/game_repository.dart';
 import 'package:habit_monster/core/state/game_state.dart';
+import 'package:habit_monster/core/state/habit_history.dart';
 import 'package:habit_monster/core/state/http_game_repository.dart';
 import 'package:habit_monster/core/state/local_game_repository.dart';
 import 'package:habit_monster/data/catalog.dart';
@@ -187,7 +188,7 @@ void main() {
                 key.startsWith('POST /onboarding') || key == 'POST /checkins/today' || key.endsWith('/unlock') ? 201 : 200);
       }),
     );
-    return HttpGameRepository(state, api);
+    return HttpGameRepository(state, api, history: MemoryHabitHistory());
   }
 
   test('load()가 서버 응답으로 빈 GameState를 채운다', () async {
@@ -618,6 +619,33 @@ void main() {
     expect(st.categories['st']!.isMax, isTrue);
   });
 
+  test('통계 습관별 성적 (12-08): 서버가 안 주면 기기 기록 + 오늘, 주면 서버 값', () async {
+    final s = GameState.empty()
+      ..habits.add(Habit(id: 'h1', name: '아침 러닝', categoryId: 'ex', measureIndex: 0, target: 30, periodIndex: 1));
+    final base = {
+      'attendance': {'currentStreak': 0, 'longestStreak': 0, 'last14Days': <Map<String, dynamic>>[]},
+      'sincerity': {'last7Days': <Map<String, dynamic>>[], 'averageRate': null},
+      'categories': <Map<String, dynamic>>[],
+    };
+    final routes = _server()..['GET /stats'] = base;
+    final r = repo(s, routes);
+    final now = DateTime.now();
+    String key(DateTime d) => '${d.year}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
+    await r.history.remember(key(now.subtract(const Duration(days: 2))), {'h1': false});
+    await r.history.remember(key(now.subtract(const Duration(days: 1))), {'h1': true});
+    final st = await r.loadStats();
+    expect(st.habits.single.days, [null, null, null, null, false, true, null]); // 오늘은 아직 기록 없음
+
+    routes['GET /stats'] = {
+      ...base,
+      'habits': [
+        {'habitId': 7, 'name': '책 읽기', 'categoryCode': 'st', 'last7Days': [for (var i = 0; i < 7; i++) {'date': 'x', 'done': i.isEven}]},
+      ],
+    };
+    final st2 = await r.loadStats();
+    expect((st2.habits.single.name, st2.habits.single.doneCount), ('책 읽기', 4));
+  });
+
   group('습관 추가 · 그만두기 (4-1, 11-16에 서버로)', () {
     Future<(GameState, HttpGameRepository, Map<String, Object>)> loaded() async {
       final s = GameState.empty();
@@ -697,7 +725,7 @@ void main() {
     testWidgets('빈 상태면 불러오는 동안 로딩, 끝나면 홈', (tester) async {
       final s = GameState.empty();
       await tester.pumpWidget(app(s, _SlowRepo(s)));
-      expect(find.text('몬스터들을 깨우는 중…'), findsOneWidget);
+      expect(find.textContaining('루틴몬을 깨우는 중'), findsOneWidget); // 12-08 루틴몬 로딩 화면
       await tester.pump(const Duration(milliseconds: 100));
       expect(find.text('홈'), findsOneWidget);
     });

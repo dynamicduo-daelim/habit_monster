@@ -113,7 +113,7 @@ void main() {
     await tester.pumpWidget(withGame(s, const MaterialApp(home: MainShell())));
     await _checkAllNo(tester);
     final before = s.monsters.length;
-    await tester.tap(find.text('탐색하기 (1회 남음)'));
+    await tester.tap(find.bySemanticsLabel('탐색하기 (1회 남음)'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 2100)); // 찾는 중…
     await tester.tap(find.text('던지기 ×1'));
@@ -139,7 +139,7 @@ void main() {
     await _checkAllNo(tester);
     s.encountersLeft = 3; // 전부 "못 했어"면 1회라, 습관을 한 날처럼 3회로 (알림 없이 바꿔서 버튼 글자는 1회 그대로)
     await tester.pump();
-    await tester.tap(find.text('탐색하기 (1회 남음)'));
+    await tester.tap(find.bySemanticsLabel('탐색하기 (1회 남음)'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 2100)); // 찾는 중…
     await tester.tap(find.text('다시 탐색 (2회)'));
@@ -156,7 +156,7 @@ void main() {
     final s = GameState.sample(gold: 1240, balls: 1, random: FixedRandom(double_: 0.5, int_: 1))..balls = 0;
     await tester.pumpWidget(withGame(s, const MaterialApp(home: MainShell())));
     await _checkAllNo(tester);
-    await tester.tap(find.text('탐색하기 (1회 남음)'));
+    await tester.tap(find.bySemanticsLabel('탐색하기 (1회 남음)'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 2100)); // 찾는 중…
     await tester.tap(find.text('볼 사기'));

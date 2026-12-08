@@ -174,4 +174,13 @@ class AppColors {
   // 구매 팝업 · 카테고리 슬롯
   static const Color scrimLight = Color(0xA60D0B16);
   static const Color slotStepOff = Color(0xFF9A8A7A);
+
+  // 통계 (12-08, 시안 A — 홈과 같은 밝은 판)
+  static const Color statPage = Color(0xFFF6F3FD); // 통계 화면 바탕
+  static const Color statMid = Color(0xFFB3A8EA); // 성실도 50 ~ 79% 막대 (옅은 보라)
+  static const Color statMiss = Color(0xFFF09A3C); // 못 한 날 · 50% 미만 (주황)
+  static const Color gradeGoodBg = Color(0xFFECE8FC); // "잘하고 있어" 알약
+  static const Color gradeGoodInk = Color(0xFF4A3E99);
+  static const Color gradeLowBg = Color(0xFFFDEBD8); // "조금 아쉬워" 알약
+  static const Color gradeLowInk = Color(0xFF9A4F0E);
 }

@@ -256,7 +256,7 @@ void main() {
     expect(find.text('연속 12일째'), findsNothing); // 상단 바의 연속 · 탐색 줄은 뺐다 (11-26)
     expect(find.bySemanticsLabel('다시 체크'), findsOneWidget); // 기록은 고칠 수 있다 (보상은 그대로, 11-26 작은 글자로)
 
-    await tester.tap(find.text('탐색하기 (3회 남음)'));
+    await tester.tap(find.bySemanticsLabel('탐색하기 (3회 남음)'));
     await tester.pump();
     expect(find.textContaining('풀숲을 살펴보는 중'), findsOneWidget); // 바로 나오지 않고 찾는 과정
     await tester.pump(const Duration(milliseconds: 2100));
@@ -276,7 +276,7 @@ void main() {
     await tester.tap(find.text('그만'));
     await tester.pump();
     await tester.pump();
-    expect(find.text('탐색하기 (2회 남음)'), findsOneWidget);
+    expect(find.bySemanticsLabel('탐색하기 (2회 남음)'), findsOneWidget);
     expect(find.textContaining('깡총 불토끼를 잡았어! 새 친구가 생겼네.'), findsOneWidget);
     // 채팅방 위 프로필을 누르면 대화 상대 고르기 창 — 방금 잡은 친구도 있다 (11-12 메신저형)
     await tester.tap(find.bySemanticsLabel('대화 상대 바꾸기'));
@@ -308,7 +308,7 @@ void main() {
     expect(s.todayRecords, {'h1': 45, 'h2': 0, 'h3': 0});
     expect(s.todayScore, 45);
     expect(s.gold, goldBefore);
-    expect(find.text('탐색하기 (2회 남음)'), findsOneWidget);
+    expect(find.bySemanticsLabel('탐색하기 (2회 남음)'), findsOneWidget);
     await tester.pump(const Duration(seconds: 7));
   });
 }

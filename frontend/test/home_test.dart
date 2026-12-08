@@ -142,17 +142,17 @@ void main() {
     expect(find.text('간식 주기'), findsOneWidget); // 기본 칸 = 간식
     expect(find.textContaining('진화까지'), findsNothing); // 진화 안내는 보여 주지 않는다
 
-    // 대화 상대(m2 찌릿 쥐)가 대상. 물약은 누르기만 하면 안 먹고, 몬스터에게 끌어다 놓으면 먹는다 → +20 EXP
+    // 대화 상대(m2 찌릿 쥐)가 대상. 물약은 누르면 바로 먹는다 (12-08) → +20 EXP, 끌어다 놓아도 먹는다 → 또 +20
     final spark = state.monsterByUid('m2')!;
     final expBefore = spark.exp;
     await tester.tap(find.byKey(const ValueKey('feed_s')));
     await tester.pump();
-    expect(spark.exp, expBefore);
-    expect(find.text('그거 나 주는 거야? 이쪽으로 끌어 줘!'), findsOneWidget);
-    await dragTo(tester, tester.getCenter(find.byKey(const ValueKey('feed_s'))),
-        tester.getCenter(find.bySemanticsLabel('찌릿 쥐 톡 건드리기')));
     expect(spark.exp, (expBefore + 20) % 125);
     expect(find.text('냠냠! 맛있다!'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 2));
+    await dragTo(tester, tester.getCenter(find.byKey(const ValueKey('feed_s'))),
+        tester.getCenter(find.bySemanticsLabel('찌릿 쥐 톡 건드리기')));
+    expect(spark.exp, (expBefore + 40) % 125);
     await tester.pump(const Duration(seconds: 2));
 
     // 놀아주기 → 무대를 휙 밀면 공이 날아가고, 몬스터가 잡으면 호감도 +1 (오늘 처음만)

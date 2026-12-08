@@ -111,6 +111,7 @@ class StatsData {
     required this.last7Days,
     required this.averageRate,
     required this.categories,
+    this.habits = const [],
   });
 
   final int currentStreak;
@@ -127,6 +128,21 @@ class StatsData {
 
   /// 연 카테고리 → 레벨 진행. 없는 카테고리는 "미등록".
   final Map<String, CategoryLevel> categories;
+
+  /// 습관별 최근 7일 (12-08 "습관별 성적"). 서버가 아직 주지 않으면 빈 목록 → 화면에서 그 칸을 숨긴다.
+  final List<HabitWeek> habits;
+}
+
+/// 습관 하나의 최근 7일: 했음(true) · 못 함(false) · 기록 없음(null). 오래된 날부터, 마지막이 오늘.
+class HabitWeek {
+  const HabitWeek({required this.habitId, required this.name, required this.categoryId, required this.days});
+  final String habitId;
+  final String name;
+  final String categoryId;
+  final List<bool?> days;
+
+  int get doneCount => days.where((d) => d == true).length;
+  int get recordedCount => days.where((d) => d != null).length;
 }
 
 /// 요일 한 글자 (월 ~ 일).

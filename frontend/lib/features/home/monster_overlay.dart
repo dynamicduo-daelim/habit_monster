@@ -68,7 +68,7 @@ class _Float {
 
 class _MonsterOverlayState extends State<MonsterOverlay> {
   /// 무대 높이 · 몬스터 크기: 310 · 140 → 360 · 124 (11-02, 사용자 "몬스터 살짝 작게, 맵을 더 많이").
-  static const double _stageHeight = 360;
+  static const double _stageHeight = 320; // 12-08: 머리줄이 장면 위로 · 행동 네 칸 · 간식 줄까지 한 화면에 (전엔 360)
 
   /// 놀아주기 때 무대 높이 (기획 [가정] 430 — 시안 470은 360폭 화면에서 아래가 잘려서).
   static const double _playStageHeight = 430;
@@ -86,7 +86,15 @@ class _MonsterOverlayState extends State<MonsterOverlay> {
   Timer? _emoteTimer;
   Timer? _squishTimer;
 
-  late String _line = widget.initialLine;
+  late String _lineText = widget.initialLine;
+
+  /// 대사를 바꿀 때마다 1씩 — 같은 말이어도 말풍선이 톡 튀어 다시 보이게 (12-08 "다시 누르면 잘 안 뜨는 느낌").
+  int _lineSeq = 0;
+  String get _line => _lineText;
+  set _line(String v) {
+    _lineText = v;
+    _lineSeq++;
+  }
   _Tab _tab = _Tab.feed;
   String? _emote;
   double _jump = 0;
@@ -214,11 +222,18 @@ class _MonsterOverlayState extends State<MonsterOverlay> {
     var line = await runGameAction(context, (r) => r.talk(m), onError: (_) {});
     if (!mounted) return;
     if (line == null) {
+      // 방금 한 말과 다른 말로 (몇 번 다시 골라 본다)
       line = _randomLine();
-      if (line == _line) line = _randomLine();
+      for (var i = 0; i < 4 && line == _line; i++) {
+        line = _randomLine();
+      }
     }
-    _showEmote(tierOf(m.affection) == AffectionTier.low ? 'dots' : 'spark');
-    setState(() => _line = line!);
+    // 말 걸기는 위 말풍선 하나로만 (12-08 — 머리 위 감정 말풍선이 겹쳐 이중으로 보였음)
+    _emoteTimer?.cancel();
+    setState(() {
+      _emote = null;
+      _line = line!;
+    });
   }
 
   /// 스와이프로 던지기: 손을 뗀 순간의 빠르기(없으면 민 거리)를 방향 · 세기로 써서 떨어질 곳을 정한다.
@@ -444,77 +459,55 @@ class _MonsterOverlayState extends State<MonsterOverlay> {
     return HomeOverlay(
       onClose: widget.onClose,
       maxHeightFactor: 0.98,
+      // 밝은 판 (12-08 시안 — 홈 · 습관과 같은 흰 판, 전엔 남색 · 갈색 칸)
       child: Container(
         decoration: const BoxDecoration(
-          color: AppColors.night,
-          border: Border(top: BorderSide(color: AppColors.ink, width: 4)),
+          color: AppColors.homePanel,
+          borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
         ),
+        clipBehavior: Clip.antiAlias,
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            _header(cat),
             Flexible(
               child: SingleChildScrollView(
                 physics: _petMode ? const NeverScrollableScrollPhysics() : null,
-                padding: const EdgeInsets.fromLTRB(12, 12, 12, 14),
+                padding: const EdgeInsets.only(bottom: 16),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    _stage(),
+                    // 맨 위 필드 장면 + 그 위 검정 반투명 머리줄 (12-08 시안 그대로)
+                    _stage(cat),
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(14, 14, 14, 0),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                    _bars(),
+                    const SizedBox(height: 14),
+                    _actions(),
                     const SizedBox(height: 12),
                     switch (_tab) {
                       _Tab.feed => _feedPanel(s),
                       _Tab.play => _playPanel(),
                       _Tab.pet => _petPanel(),
                     },
-                    const SizedBox(height: 12),
-                    _actions(),
                     const SizedBox(height: 14),
                     Row(
                       children: [
-                        Expanded(
-                          child: PixelButton(
-                            radius: 0,
-                            label: '가방에 넣기',
-                            onPressed: _toBag,
-                            height: 46,
-                            depth: 4,
-                            fontSize: 13,
-                            color: AppColors.nightRaised,
-                            shadowColor: AppColors.ink,
-                            textColor: AppColors.text,
-                          ),
-                        ),
+                        Expanded(child: _pill('가방에 넣기', _toBag, filled: false)),
                         const SizedBox(width: 10),
                         Expanded(
-                          child: PixelButton(
-                            radius: 0,
-                            label: s.chatPartnerUid == m.uid ? '대화 상대 ✓' : '대화 상대로',
-                            onPressed: _makePartner,
-                            height: 46,
-                            depth: 4,
-                            color: AppColors.purple,
-                            shadowColor: AppColors.purpleDeep,
-                            // Galmuri에 ✓ 글자가 없어서 픽셀 아이콘으로 그린다.
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Text(s.chatPartnerUid == m.uid ? '대화 상대' : '대화 상대로',
-                                    style: const TextStyle(
-                                        fontSize: 13, fontWeight: FontWeight.w700, color: AppColors.white)),
-                                if (s.chatPartnerUid == m.uid) ...[
-                                  const SizedBox(width: 5),
-                                  const PixelIcon(
-                                    layers: [PixelLayer(PixelIcons.checkStroke, AppColors.white)],
-                                    size: 10,
-                                    strokeWidth: 3.5,
-                                  ),
-                                ],
-                              ],
-                            ),
+                          child: _pill(
+                            s.chatPartnerUid == m.uid ? '지금 대화 상대' : '대화 상대로',
+                            _makePartner,
+                            semantic: s.chatPartnerUid == m.uid ? '대화 상대 ✓' : '대화 상대로',
                           ),
                         ),
                       ],
+                    ),
+                        ],
+                      ),
                     ),
                   ],
                 ),
@@ -526,72 +519,123 @@ class _MonsterOverlayState extends State<MonsterOverlay> {
     );
   }
 
-  /// 이름 · Lv · 카테고리 · 닫기, 아래 줄에 EXP 막대 (진화까지 남은 레벨은 보여 주지 않는다 — 기획).
-  Widget _header(HabitCategory cat) {
-    return Container(
-      padding: const EdgeInsets.fromLTRB(14, 10, 10, 10),
-      decoration: const BoxDecoration(
-        color: AppColors.nightPanel,
-        border: Border(bottom: BorderSide(color: AppColors.ink, width: 3)),
-      ),
-      child: Column(
-        children: [
-          Row(
-            children: [
-              Expanded(
-                child: Row(
-                  children: [
-                    Flexible(
-                      child: Text(sp.name,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(fontFamily: AppTheme.pixelFont, fontSize: 18, fontWeight: FontWeight.w700, color: AppColors.text)),
-                    ),
-                    const SizedBox(width: 8),
-                    _chip('Lv.${m.level}', AppColors.purpleDeep, AppColors.goldLight),
-                    const SizedBox(width: 6),
-                    _chip(cat.type, cat.color, AppColors.brownText,
-                        icon: PixelIcon(layers: PixelIcons.category[cat.id]!, size: 12)),
-                  ],
-                ),
-              ),
-              const SizedBox(width: 8),
-              BrownCloseButton(onTap: widget.onClose, color: AppColors.red),
-            ],
+  /// 아래 둥근 버튼: 진한 보라(기본) · 테두리만([filled] false).
+  Widget _pill(String label, VoidCallback onTap, {bool filled = true, String? semantic}) => Semantics(
+        button: true,
+        label: semantic ?? label,
+        excludeSemantics: true,
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: onTap,
+          child: Container(
+            height: 48,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              color: filled ? AppColors.purpleDeep : AppColors.white,
+              borderRadius: BorderRadius.circular(24),
+              border: filled ? null : Border.all(color: AppColors.habitLine, width: 2),
+            ),
+            child: Text(label,
+                style: TextStyle(
+                    fontSize: 14, fontWeight: FontWeight.w700, color: filled ? AppColors.white : AppColors.habitMuted)),
           ),
-          const SizedBox(height: 8),
-          Row(
-            children: [
-              _chip('EXP', AppColors.expBlue, AppColors.ink),
-              const SizedBox(width: 8),
-              Expanded(
+        ),
+      );
+
+  /// 장면 위 머리줄: 검정 반투명 알약(이름 · Lv · 분야) + 둥근 닫기 (12-08 시안).
+  Widget _titleBar(HabitCategory cat) {
+    const glass = Color(0xC70F0D1C); // nightDeep 78%
+    return Row(
+      children: [
+        Expanded(
+          child: Container(
+            height: 44,
+            padding: const EdgeInsets.symmetric(horizontal: 14),
+            decoration: BoxDecoration(color: glass, borderRadius: BorderRadius.circular(22)),
+            child: Row(
+              children: [
+                Flexible(
+                  child: Text(sp.name,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                          fontFamily: AppTheme.pixelFont, fontSize: 16, fontWeight: FontWeight.w700, color: AppColors.offWhite)),
+                ),
+                const SizedBox(width: 8),
+                Text('Lv.${m.level}',
+                    style: const TextStyle(
+                        fontFamily: AppTheme.pixelFont, fontSize: 13, fontWeight: FontWeight.w700, color: AppColors.gold)),
+                const Spacer(),
+                _chip(cat.type, AppColors.yellowButton, AppColors.purpleDeep,
+                    icon: PixelIcon(layers: PixelIcons.category[cat.id]!, size: 12)),
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(width: 8),
+        Semantics(
+          button: true,
+          label: '닫기',
+          excludeSemantics: true,
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: widget.onClose,
+            child: Container(
+              width: 44,
+              height: 44,
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                color: glass,
+                shape: BoxShape.circle,
+                border: Border.all(color: AppColors.nightLine2, width: 2),
+              ),
+              child: const Icon(Icons.close_rounded, size: 22, color: AppColors.text),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  /// 호감도 · EXP 막대 (진화까지 남은 레벨은 보여 주지 않는다 — 기획).
+  Widget _bars() {
+    final t = tierOf(m.affection);
+    Widget bar(String label, Color fill, double v, String right) => Row(
+          children: [
+            SizedBox(
+                width: 46,
+                child: Text(label, style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: fill))),
+            Expanded(
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(5),
                 child: Container(
-                  height: 12,
-                  decoration: BoxDecoration(
-                    color: AppColors.nightDeep,
-                    border: Border.all(color: AppColors.ink, width: 2),
-                  ),
+                  height: 10,
+                  color: AppColors.habitSoft,
                   alignment: Alignment.centerLeft,
                   child: FractionallySizedBox(
-                    widthFactor: (m.exp / Economy.expPerLevel).clamp(0.0, 1.0),
-                    heightFactor: 1,
-                    child: const ColoredBox(color: AppColors.expBlue),
-                  ),
+                      widthFactor: v.clamp(0.0, 1.0), heightFactor: 1, child: ColoredBox(color: fill)),
                 ),
               ),
-              const SizedBox(width: 8),
-              Text('${formatNum(m.exp)}/${Economy.expPerLevel}',
-                  style: const TextStyle(fontSize: 11, color: AppColors.textMuted)),
-            ],
-          ),
-        ],
-      ),
+            ),
+            SizedBox(
+              width: 78,
+              child: Text(right,
+                  textAlign: TextAlign.right, style: const TextStyle(fontSize: 12, color: AppColors.habitMuted)),
+            ),
+          ],
+        );
+    return Column(
+      children: [
+        bar('호감도', AppColors.tierHigh, m.affection / Economy.maxAffection, '${m.affection} · ${tierName(t)}'),
+        const SizedBox(height: 8),
+        bar('EXP', AppColors.expBlue, m.exp / Economy.expPerLevel, '${formatNum(m.exp)} / ${Economy.expPerLevel}'),
+      ],
     );
   }
 
   Widget _chip(String text, Color bg, Color fg, {Widget? icon}) {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
-      decoration: BoxDecoration(color: bg, border: Border.all(color: AppColors.ink, width: 2)),
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+      decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(999)),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -607,10 +651,12 @@ class _MonsterOverlayState extends State<MonsterOverlay> {
   /// 몬스터가 서 있는 자리(발 위치): 무대 한가운데 (11-02, 사용자 "중간에 위치하게" — 전엔 바닥에 붙어 있었다).
   Offset _homeFeet(Size size) {
     final mon = _tab == _Tab.play ? _playMonSize : _monSize;
+    // 12-08: 위에 머리줄 · 말풍선이 생겨서, 공놀이가 아니면 아래 안내 띠 바로 위에 선다
+    if (_tab != _Tab.play) return Offset(size.width / 2, size.height - 34);
     return Offset(size.width / 2, (size.height + mon) / 2);
   }
 
-  Widget _stage() {
+  Widget _stage(HabitCategory cat) {
     final play = _tab == _Tab.play;
     final height = play ? _playStageHeight : _stageHeight;
     return LayoutBuilder(builder: (context, box) {
@@ -650,13 +696,12 @@ class _MonsterOverlayState extends State<MonsterOverlay> {
                     ),
                   ),
                 ),
+                // 감정 말풍선은 머리 오른쪽 옆에 (12-08 — 위에 두면 대사 말풍선과 겹쳤다)
                 if (_emote != null)
                   Positioned(
-                    top: -2,
-                    child: FractionalTranslation(
-                      translation: const Offset(0, -1),
-                      child: _EmoteBubble(kind: _emote!),
-                    ),
+                    top: 4,
+                    right: -30,
+                    child: _EmoteBubble(kind: _emote!),
                   ),
               ],
             ),
@@ -681,7 +726,7 @@ class _MonsterOverlayState extends State<MonsterOverlay> {
         height: height,
         decoration: BoxDecoration(
           color: AppColors.sky,
-          border: Border.all(color: _petMode ? AppColors.gold : AppColors.ink, width: 3),
+          border: Border.all(color: _petMode ? AppColors.gold : AppColors.sky, width: 3),
         ),
         child: ClipRect(
           child: Stack(
@@ -737,29 +782,38 @@ class _MonsterOverlayState extends State<MonsterOverlay> {
                     child: CustomPaint(painter: _AimPainter(from: _heldBall(size), to: _aim!)),
                   ),
                 ),
-              // 호감도
-              Positioned(left: 8, top: 8, child: IgnorePointer(child: _hearts())),
+              // 머리줄 (이름 · Lv · 분야 · 닫기) — 장면 위에 떠 있다
+              Positioned(left: 12, right: 12, top: 12, child: _titleBar(cat)),
               // 대사 말풍선
               Positioned(
-                left: 10,
-                right: 10,
-                top: 44,
+                left: 12,
+                right: 12,
+                top: 66,
                 child: IgnorePointer(
                   child: Stack(
                     clipBehavior: Clip.none,
                     alignment: Alignment.bottomCenter,
                     children: [
-                      Container(
+                      TweenAnimationBuilder<double>(
+                        key: ValueKey(_lineSeq),
+                        tween: Tween(begin: 0.86, end: 1),
+                        duration: const Duration(milliseconds: 260),
+                        curve: Curves.easeOutBack,
+                        builder: (context, k, child) =>
+                            Transform.scale(scale: k, alignment: Alignment.topCenter, child: child),
+                        child: Container(
                         width: double.infinity,
                         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
                         decoration: BoxDecoration(
-                          color: AppColors.cream,
-                          border: Border.all(color: AppColors.ink, width: 3),
+                          color: AppColors.white,
+                          borderRadius: BorderRadius.circular(14),
+                          border: Border.all(color: AppColors.purpleDeep, width: 3),
                         ),
                         child: Text(_line,
-                            style: const TextStyle(fontSize: 12.5, height: 1.5, color: AppColors.brownText)),
+                            style: const TextStyle(
+                                fontSize: 13, height: 1.5, fontWeight: FontWeight.w700, color: AppColors.purpleDeep)),
                       ),
-                      const Positioned(bottom: -6, child: BubbleTail(color: AppColors.cream)),
+                      ),
                     ],
                   ),
                 ),
@@ -825,19 +879,6 @@ class _MonsterOverlayState extends State<MonsterOverlay> {
                       child:
                           const PixelIcon(layers: PixelIcons.hand, size: 40, outline: 2, outlineColor: AppColors.ink),
                     ),
-                  ),
-                ),
-              if (!play)
-                Positioned(
-                  right: 8,
-                  bottom: 34,
-                  child: Column(
-                    children: [
-                      _stageButton('쓰다듬기', PixelIcons.actionPet, _tab == _Tab.pet, m.pettedToday,
-                          () => _select(_tab == _Tab.pet ? _Tab.feed : _Tab.pet)),
-                      const SizedBox(height: 8),
-                      _stageButton('말 걸기', PixelIcons.actionTalk, false, false, _talk),
-                    ],
                   ),
                 ),
               Positioned(
@@ -913,7 +954,7 @@ class _MonsterOverlayState extends State<MonsterOverlay> {
   }
 
   String _stageHint() => switch (_tab) {
-        _Tab.feed => _dragging ? '몬스터 위에 놓으면 먹어요' : '아래 물약 · 쿠키를 몬스터에게 끌어다 주세요',
+        _Tab.feed => _dragging ? '몬스터 위에 놓으면 먹어요' : '아래 간식을 누르거나 몬스터에게 끌어다 주세요',
         _Tab.play => _throwing ? '공을 쫓아가는 중…' : (_aim != null ? '놓으면 휙!' : '무대를 휙 밀어서 공을 던져요'),
         _Tab.pet => m.pettedToday ? '오늘은 이미 쓰다듬었어요' : '몬스터를 문질러 쓰다듬어 주세요',
       };
@@ -924,47 +965,14 @@ class _MonsterOverlayState extends State<MonsterOverlay> {
         child: Text(text, style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: AppColors.brownText)),
       );
 
-  /// 호감도 하트 5개(반 칸 단위) + 사이 이름.
-  Widget _hearts() {
-    final t = tierOf(m.affection);
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 4),
-      decoration: BoxDecoration(color: AppColors.night, border: Border.all(color: AppColors.ink, width: 2)),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          for (var i = 0; i < Economy.maxAffection ~/ Economy.affectionPerHeart; i++) ...[
-            if (i > 0) const SizedBox(width: 1),
-            PixelIcon(
-              layers: [
-                PixelLayer(
-                  PixelIcons.heart,
-                  m.affection >= (i + 1) * Economy.affectionPerHeart
-                      ? AppColors.tierHigh
-                      : (m.affection >= i * Economy.affectionPerHeart + Economy.affectionPerHeart ~/ 2
-                          ? AppColors.heartHalf
-                          : AppColors.nightLine2),
-                ),
-              ],
-              size: 14,
-            ),
-          ],
-          const SizedBox(width: 6),
-          Text('${tierName(t)} 사이',
-              style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: AppColors.text)),
-        ],
-      ),
-    );
-  }
-
-  /// 아래 칸들의 공통 틀 (제목 + 설명 + 내용).
+  /// 아래 칸들의 공통 틀 (흰 카드: 제목 + 설명 + 내용).
   Widget _panel(String title, String hint, Widget child) {
     return Container(
-      padding: const EdgeInsets.all(8),
-      decoration: const BoxDecoration(
-        color: AppColors.nightRaised,
-        border: Border.fromBorderSide(BorderSide(color: AppColors.ink, width: 3)),
-        boxShadow: [BoxShadow(color: AppColors.ink, offset: Offset(0, 4))],
+      padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+      decoration: BoxDecoration(
+        color: AppColors.habitPanel,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: AppColors.habitLine, width: 2),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -972,40 +980,41 @@ class _MonsterOverlayState extends State<MonsterOverlay> {
           Row(
             crossAxisAlignment: CrossAxisAlignment.end,
             children: [
-              Text(title, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: AppColors.goldLight)),
+              Text(title, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: AppColors.purpleDeep)),
               const SizedBox(width: 8),
               Expanded(
                 child: Text(hint,
+                    textAlign: TextAlign.right,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(fontSize: 11, color: AppColors.textMuted)),
+                    style: const TextStyle(fontSize: 12, color: AppColors.habitMuted)),
               ),
             ],
           ),
-          const SizedBox(height: 7),
+          const SizedBox(height: 10),
           child,
         ],
       ),
     );
   }
 
+  /// 간식 주기 (12-08 "간식 주기가 답답함"): 물약 3 · 쿠키를 한 줄 네 칸으로, 누르면 바로 준다 (끌어다 놓아도 됨).
   Widget _feedPanel(GameState s) {
     final short = Catalog.feedItems.any((it) => (s.inventory[it.id] ?? 0) <= 0);
+    final all = [...Catalog.items, Catalog.cookie];
     return _panel(
       '간식 주기',
-      '물약 · 쿠키를 몬스터에게 끌어다 주세요',
+      '눌러서 바로 · 끌어서 줘도 돼요',
       Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Row(
             children: [
-              for (var i = 0; i < Catalog.items.length; i++) ...[
+              for (var i = 0; i < all.length; i++) ...[
                 if (i > 0) const SizedBox(width: 8),
-                Expanded(child: _feedTile(s, Catalog.items[i])),
+                Expanded(child: _feedTile(s, all[i])),
               ],
             ],
           ),
-          const SizedBox(height: 8),
-          _feedTile(s, Catalog.cookie),
           if (short)
             Align(
               alignment: Alignment.centerRight,
@@ -1013,10 +1022,10 @@ class _MonsterOverlayState extends State<MonsterOverlay> {
                 behavior: HitTestBehavior.opaque,
                 onTap: widget.onOpenShop,
                 child: Container(
-                  constraints: const BoxConstraints(minHeight: 28),
+                  constraints: const BoxConstraints(minHeight: 36),
                   alignment: Alignment.centerRight,
                   child: const Text('간식이 부족해요? 상점 가기 ▶',
-                      style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: AppColors.gold)),
+                      style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: AppColors.purple)),
                 ),
               ),
             ),
@@ -1027,63 +1036,49 @@ class _MonsterOverlayState extends State<MonsterOverlay> {
 
   Widget _feedTile(GameState s, ShopItem it) {
     final n = s.inventory[it.id] ?? 0;
-    Widget tile({bool lifted = false}) => Container(
-          height: 56,
-          decoration: BoxDecoration(
-            color: n > 0 ? AppColors.introFloor : AppColors.nightPanel,
-            border: Border.all(color: lifted ? AppColors.gold : AppColors.ink, width: 3),
-          ),
-          child: Stack(
-            children: [
-              // 간식 칸을 낮게 (88 → 56, 11-02 "간식 창이 너무 커서 부담"): 물약 왼쪽, 이름 · EXP 오른쪽
-              Padding(
-                padding: const EdgeInsets.only(left: 6, top: 4),
-                child: Row(
-                  children: [
-                    Opacity(opacity: n > 0 ? 1 : 0.35, child: PixelImage(it.asset, height: 26)),
-                    const SizedBox(width: 5),
-                    Expanded(
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(it.short,
-                              style: TextStyle(
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w700,
-                                  color: n > 0 ? AppColors.text : AppColors.textMuted)),
-                          const SizedBox(height: 1),
-                          FittedBox(
-                            fit: BoxFit.scaleDown,
-                            alignment: Alignment.centerLeft,
-                            child: it.isSnack
-                                ? Text(m.fedToday ? '오늘 ♥+${it.affection} 받음 · 내일 또!' : '하루 첫 쿠키 ♥+${it.affection}',
-                                    style: TextStyle(
-                                        fontSize: 10.5, color: n > 0 ? AppColors.tierHigh : AppColors.textMuted))
-                                : Text('+${it.exp} EXP',
-                                    style: TextStyle(
-                                        fontSize: 10.5, color: n > 0 ? AppColors.expBlue : AppColors.textMuted)),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
+    final sub = it.isSnack ? (m.fedToday ? '♥ 받음' : '♥+${it.affection}') : '+${it.exp}';
+    Widget tile({bool lifted = false}) => Opacity(
+          opacity: n > 0 ? 1 : 0.45,
+          child: Container(
+            height: 84,
+            decoration: BoxDecoration(
+              color: AppColors.white,
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: lifted ? AppColors.purple : AppColors.habitLine, width: 2),
+            ),
+            child: Stack(
+              clipBehavior: Clip.none,
+              children: [
+                Center(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      PixelImage(it.asset, height: 28),
+                      const SizedBox(height: 3),
+                      Text(it.short,
+                          maxLines: 1,
+                          style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: AppColors.purpleDeep)),
+                      Text(it.isSnack ? sub : '$sub EXP',
+                          maxLines: 1,
+                          style: TextStyle(
+                              fontSize: 10.5, color: it.isSnack ? AppColors.tierHigh : AppColors.habitMuted)),
+                    ],
+                  ),
                 ),
-              ),
-              Positioned(
-                right: 0,
-                top: 0,
-                child: Container(
-                  color: AppColors.ink,
-                  padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
-                  child: Text('×$n',
-                      style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: AppColors.goldLight)),
+                Positioned(
+                  right: -4,
+                  top: -6,
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+                    decoration: BoxDecoration(color: AppColors.purpleDeep, borderRadius: BorderRadius.circular(999)),
+                    child: Text('×$n',
+                        style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700, color: AppColors.white)),
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         );
-    // 누르기만 하면 끄는 법을 알려 준다. 화면 읽기(접근성)로는 바로 먹일 수 있게 둔다.
     final tile0 = Semantics(
       button: true,
       label: '${it.name} 먹이기',
@@ -1091,12 +1086,12 @@ class _MonsterOverlayState extends State<MonsterOverlay> {
       onTap: n > 0 ? () => _feed(it) : null,
       child: GestureDetector(
         key: ValueKey('feed_${it.id}'),
-        onTap: n > 0 ? () => setState(() => _line = '그거 나 주는 거야? 이쪽으로 끌어 줘!') : null,
+        onTap: n > 0 ? () => _feed(it) : null,
         child: tile(),
       ),
     );
     if (n <= 0) return tile0;
-    // 바로 끌기 (Draggable은 손가락을 대는 즉시 시작해서 창 스크롤보다 먼저 잡는다)
+    // 끌어다 주기도 그대로 (Draggable은 손가락을 대는 즉시 시작해서 창 스크롤보다 먼저 잡는다)
     return Draggable<ShopItem>(
       data: it,
       onDragStarted: () => setState(() => _dragging = true),
@@ -1107,25 +1102,30 @@ class _MonsterOverlayState extends State<MonsterOverlay> {
     );
   }
 
+  /// 옅은 알약 (완료 · 횟수 표시).
+  Widget _tag(String text, {bool done = false}) => Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+        decoration: BoxDecoration(
+          color: done ? AppColors.gradeGoodBg : AppColors.habitSoft,
+          borderRadius: BorderRadius.circular(999),
+        ),
+        child: Text(text,
+            style: TextStyle(
+                fontSize: 12, fontWeight: FontWeight.w700, color: done ? AppColors.gradeGoodInk : AppColors.purpleDeep)),
+      );
+
   Widget _playPanel() {
     return _panel(
       '놀아주기',
       m.playedToday ? '오늘 보상은 받았어요 · 계속 놀 수 있어요' : '처음 잡으면 호감도 +${Economy.playAffectionGain}',
       Row(
         children: [
-          const PixelIcon(layers: PixelIcons.toyBall, size: 30, outline: 1.5, outlineColor: AppColors.ink),
+          const PixelIcon(layers: PixelIcons.toyBall, size: 28, outline: 1.5, outlineColor: AppColors.ink),
           const SizedBox(width: 10),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
-            decoration: BoxDecoration(
-              color: m.playedToday ? AppColors.green : AppColors.goldLight,
-              border: Border.all(color: AppColors.ink, width: 2),
-            ),
-            child: Text(m.playedToday ? '오늘 ♥+${Economy.playAffectionGain} 받음' : '하루 1번 ♥+${Economy.playAffectionGain}',
-                style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: AppColors.ink)),
-          ),
+          _tag(m.playedToday ? '오늘 ♥+${Economy.playAffectionGain} 받음' : '하루 1번 ♥+${Economy.playAffectionGain}',
+              done: m.playedToday),
           const Spacer(),
-          Text('던진 횟수 $_throws', style: const TextStyle(fontSize: 11.5, color: AppColors.textMuted)),
+          Text('던진 횟수 $_throws', style: const TextStyle(fontSize: 12, color: AppColors.habitMuted)),
         ],
       ),
     );
@@ -1133,40 +1133,28 @@ class _MonsterOverlayState extends State<MonsterOverlay> {
 
   Widget _petPanel() {
     if (m.pettedToday) {
-      // 오늘 끝냄: 초록 완료 띠로 확실하게 (11-26)
-      return _panel(
-        '쓰다듬기',
-        '내일 또 쓰다듬어 주세요',
-        Container(
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-          decoration: BoxDecoration(color: AppColors.green, border: Border.all(color: AppColors.ink, width: 2)),
-          child: const Row(
-            children: [
-              PixelIcon(layers: [PixelLayer(PixelIcons.checkStroke, AppColors.ink)], size: 16, strokeWidth: 3.5),
-              SizedBox(width: 8),
-              Text('오늘 쓰다듬기 완료!', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: AppColors.ink)),
-            ],
-          ),
-        ),
-      );
+      return _panel('쓰다듬기', '내일 또 쓰다듬어 주세요', Align(alignment: Alignment.centerLeft, child: _tag('오늘 쓰다듬기 완료!', done: true)));
     }
     return _panel(
       '쓰다듬기',
-      m.pettedToday ? '오늘 완료 · 내일 또!' : '하루 1번 · 호감도 +${Economy.petAffectionGain}',
+      '하루 1번 · 호감도 +${Economy.petAffectionGain}',
       Row(
         children: [
-          Text(m.pettedToday ? '100%' : '${_rubProg.round()}%',
-              style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: AppColors.text)),
-          const SizedBox(width: 8),
+          Text('${_rubProg.round()}%',
+              style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: AppColors.purpleDeep)),
+          const SizedBox(width: 10),
           Expanded(
-            child: Container(
-              height: 14,
-              decoration: BoxDecoration(color: AppColors.nightDeep, border: Border.all(color: AppColors.ink, width: 2)),
-              alignment: Alignment.centerLeft,
-              child: FractionallySizedBox(
-                widthFactor: m.pettedToday ? 1 : _rubProg / 100,
-                heightFactor: 1,
-                child: const ColoredBox(color: AppColors.tierHigh),
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(6),
+              child: Container(
+                height: 12,
+                color: AppColors.habitSoft,
+                alignment: Alignment.centerLeft,
+                child: FractionallySizedBox(
+                  widthFactor: _rubProg / 100,
+                  heightFactor: 1,
+                  child: const ColoredBox(color: AppColors.tierHigh),
+                ),
               ),
             ),
           ),
@@ -1175,67 +1163,40 @@ class _MonsterOverlayState extends State<MonsterOverlay> {
     );
   }
 
-  /// 무대 오른쪽 아래의 작은 버튼 (쓰다듬기 · 말 걸기).
-  Widget _stageButton(String label, List<PixelLayer> icon, bool on, bool done, VoidCallback onTap) {
-    return Semantics(
-      button: true,
-      label: label,
-      excludeSemantics: true,
-      onTap: onTap,
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: onTap,
-        child: Stack(
-          clipBehavior: Clip.none,
-          children: [
-            Container(
-              width: 58,
-              padding: const EdgeInsets.symmetric(vertical: 5),
-              decoration: BoxDecoration(
-                // 오늘 끝낸 행동은 초록으로 칠해 한눈에 (11-26)
-                color: on ? AppColors.gold : (done ? AppColors.green : AppColors.night.withValues(alpha: 0.85)),
-                border: Border.all(color: AppColors.ink, width: 2),
-              ),
-              child: Column(
-                children: [
-                  PixelIcon(layers: icon, size: 24, outline: 1.5, outlineColor: AppColors.ink),
-                  const SizedBox(height: 2),
-                  Text(label,
-                      style: TextStyle(
-                          fontSize: 11, fontWeight: FontWeight.w700, color: on ? AppColors.brownText : (done ? AppColors.ink : AppColors.text))),
-                ],
-              ),
-            ),
-            if (done) Positioned(right: -9, top: -9, child: _doneMark()),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _doneMark() => IgnorePointer(
-        child: Container(
-          width: 26,
-          height: 26,
-          alignment: Alignment.center,
-          decoration: BoxDecoration(
-            color: AppColors.gold,
-            shape: BoxShape.circle,
-            border: Border.all(color: AppColors.ink, width: 2.5),
-          ),
-          child: const PixelIcon(layers: [PixelLayer(PixelIcons.checkStroke, AppColors.ink)], size: 13, strokeWidth: 4),
-        ),
-      );
-
-  /// 아래 행동 줄: 간식 · 놀아주기 (작은 버튼 두 개).
+  /// 행동 네 칸 (12-08 시안): 쓰다듬기 · 간식 · 놀아주기 · 말 걸기. 고른 칸은 보라 테두리, 오늘 끝낸 건 옅은 보라 바탕.
   Widget _actions() {
-    final items = [
-      ('간식', PixelImage(Catalog.items.first.asset, height: 20) as Widget, false, _Tab.feed),
+    final items = <(String, Widget, String, bool, bool, VoidCallback)>[
+      (
+        '쓰다듬기',
+        const PixelIcon(layers: PixelIcons.actionPet, size: 26, outline: 1.5, outlineColor: AppColors.ink),
+        m.pettedToday ? '오늘 완료' : '하루 ♥+${Economy.petAffectionGain}',
+        _tab == _Tab.pet,
+        m.pettedToday,
+        () => _select(_tab == _Tab.pet ? _Tab.feed : _Tab.pet),
+      ),
+      (
+        '간식',
+        PixelImage(Catalog.items.first.asset, height: 26),
+        m.fedToday ? '쿠키 ♥ 받음' : '첫 쿠키 ♥+${Catalog.cookie.affection}',
+        _tab == _Tab.feed,
+        false,
+        () => _select(_Tab.feed),
+      ),
       (
         '놀아주기',
-        const PixelIcon(layers: PixelIcons.toyBall, size: 20, outline: 1.5, outlineColor: AppColors.ink),
+        const PixelIcon(layers: PixelIcons.toyBall, size: 26, outline: 1.5, outlineColor: AppColors.ink),
+        m.playedToday ? '오늘 완료' : '하루 ♥+${Economy.playAffectionGain}',
+        _tab == _Tab.play,
         m.playedToday,
-        _Tab.play,
+        () => _select(_tab == _Tab.play ? _Tab.feed : _Tab.play), // 다시 누르면 공놀이를 접는다
+      ),
+      (
+        '말 걸기',
+        const PixelIcon(layers: PixelIcons.actionTalk, size: 26, outline: 1.5, outlineColor: AppColors.ink),
+        '한마디 듣기',
+        false,
+        false,
+        _talk,
       ),
     ];
     return Row(
@@ -1244,38 +1205,39 @@ class _MonsterOverlayState extends State<MonsterOverlay> {
           if (i > 0) const SizedBox(width: 8),
           Expanded(
             child: Builder(builder: (_) {
-              final (label, icon, done, tab) = items[i];
-              final on = _tab == tab;
-              return Stack(
-                clipBehavior: Clip.none,
-                children: [
-                  PressCard(
-                    radius: 0,
-                    onTap: () => _select(tab),
-                    sunk: on,
-                    sinkBy: 3,
-                    depth: 3,
-                    color: on ? AppColors.gold : AppColors.introFloor,
-                    shadowColor: AppColors.ink,
-                    borderColor: AppColors.ink,
-                    minHeight: 44,
-                    alignment: Alignment.center,
-                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
+              final (label, icon, sub, on, done, onTap) = items[i];
+              return Semantics(
+                button: true,
+                selected: on,
+                label: label,
+                excludeSemantics: true,
+                onTap: onTap,
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: onTap,
+                  child: AnimatedContainer(
+                    duration: const Duration(milliseconds: 150),
+                    height: 84,
+                    decoration: BoxDecoration(
+                      color: done && !on ? AppColors.habitSoft : AppColors.white,
+                      borderRadius: BorderRadius.circular(16),
+                      border: Border.all(color: on ? AppColors.purple : AppColors.habitLine, width: on ? 3 : 2),
+                    ),
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
                       children: [
-                        SizedBox(width: 22, height: 22, child: Center(child: icon)),
-                        const SizedBox(width: 6),
+                        SizedBox(width: 28, height: 28, child: Center(child: icon)),
+                        const SizedBox(height: 4),
                         Text(label,
-                            style: TextStyle(
-                                fontSize: 13,
-                                fontWeight: FontWeight.w700,
-                                color: on ? AppColors.brownText : AppColors.text)),
+                            style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: AppColors.purpleDeep)),
+                        FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Text(sub, style: const TextStyle(fontSize: 10.5, color: AppColors.habitMuted)),
+                        ),
                       ],
                     ),
                   ),
-                  if (done) Positioned(right: -9, top: -9, child: _doneMark()),
-                ],
+                ),
               );
             }),
           ),

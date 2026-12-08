@@ -197,8 +197,8 @@ class _ChatScreenState extends State<ChatScreen> {
         WidgetsBinding.instance.addPostFrameCallback((_) => c.start());
       }
     }
-    // 타이머 집중 모드 (12-07): 타이머가 열려 있으면 셸의 위 · 아래 바를 숨긴다.
-    final focusMode = _pane == 1 && !exploring;
+    // 타이머 집중 모드 (12-07) · 탐색 화면 (12-08): 셸의 위 · 아래 바를 숨기고 그 화면만 꽉 차게.
+    final focusMode = _pane == 1 || exploring;
     if (focusMode != _focusMode) {
       _focusMode = focusMode;
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -232,7 +232,8 @@ class _ChatScreenState extends State<ChatScreen> {
                 ),
               )
             else ...[
-              _roomHeader(s, c, compact: keyboard),
+              // 탐색 중엔 대화 상대 머리글을 빼고 탐색 화면이 자기 머리줄을 그린다 (12-08)
+              if (c.step != ChatStep.explore) _roomHeader(s, c, compact: keyboard),
               Expanded(
                 child: c.step == ChatStep.explore
                     ? ExploreView(controller: c, bobUp: _bobUp, onNeedBall: _openBallShop)
@@ -334,8 +335,60 @@ class _ChatScreenState extends State<ChatScreen> {
               ),
             ),
           ),
+          if (c.step == ChatStep.done) ...[_exploreButton(s, c, compact), const SizedBox(width: 8)],
           if (c.step != ChatStep.explore) _timerButton(compact),
         ],
+      ),
+    );
+  }
+
+  /// 머리글 탐색 버튼 (12-08 시안 A — 입력칸 위 큰 노란 버튼 대신): 금색 나침반 + 남은 횟수 빨간 숫자.
+  /// 체크인을 마친 뒤에만 보인다. 다 썼으면 흐리게, 누르면 안내만.
+  Widget _exploreButton(GameState s, ChatController c, bool compact) {
+    final left = s.encountersLeft;
+    final size = compact ? 36.0 : 44.0;
+    return Semantics(
+      button: true,
+      label: left > 0 ? '탐색하기 ($left회 남음)' : '오늘 탐색을 다 했어요',
+      excludeSemantics: true,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: left > 0 ? c.explore : () => MainShell.maybeOf(context)?.toast('오늘 탐색을 다 했어요'),
+        child: Stack(
+          clipBehavior: Clip.none,
+          children: [
+            Container(
+              width: size,
+              height: size,
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                color: left > 0 ? AppColors.gold : AppColors.chatBotBubble,
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: left > 0 ? AppColors.purpleDeep : AppColors.chatHeaderLine, width: 2),
+              ),
+              child: Icon(Icons.explore_outlined,
+                  size: compact ? 20 : 24, color: left > 0 ? AppColors.purpleDeep : AppColors.chatInkSoft),
+            ),
+            if (left > 0)
+              Positioned(
+                right: -6,
+                top: -6,
+                child: Container(
+                  constraints: const BoxConstraints(minWidth: 18),
+                  height: 18,
+                  padding: const EdgeInsets.symmetric(horizontal: 4),
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    color: AppColors.red,
+                    borderRadius: BorderRadius.circular(9),
+                    border: Border.all(color: AppColors.white, width: 2),
+                  ),
+                  child: Text('$left',
+                      style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w700, color: AppColors.white)),
+                ),
+              ),
+          ],
+        ),
       ),
     );
   }
@@ -437,33 +490,10 @@ class _ChatScreenState extends State<ChatScreen> {
         );
       case ChatStep.done:
       case ChatStep.explore:
-        final noEnc = s.encountersLeft <= 0;
-        // 체크인을 마친 뒤: 탐색하기 하나만 크게, 다시 체크는 작은 글자로 (11-26 — 버튼 정리)
+        // 체크인을 마친 뒤: 탐색은 머리글 나침반 버튼으로 (12-08 — 입력칸 위 큰 버튼은 뺌), 다시 체크는 작은 글자로
         content = Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Semantics(
-              button: true,
-              enabled: !noEnc,
-              child: GestureDetector(
-                onTap: noEnc ? null : c.explore,
-                child: Container(
-                  constraints: const BoxConstraints(minHeight: 46),
-                  alignment: Alignment.center,
-                  padding: const EdgeInsets.all(12),
-                  decoration: BoxDecoration(
-                    color: noEnc ? AppColors.chatInputBg : AppColors.chatMeBubble,
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: Text(noEnc ? '오늘 탐색을 다 했어요' : '탐색하기 (${s.encountersLeft}회 남음)',
-                      style: TextStyle(
-                        fontSize: 13.5,
-                        fontWeight: FontWeight.w700,
-                        color: noEnc ? AppColors.chatHint : AppColors.chatInk,
-                      )),
-                ),
-              ),
-            ),
             if (s.checkedInToday)
               Align(
                 alignment: Alignment.centerRight,

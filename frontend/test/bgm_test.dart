@@ -55,18 +55,13 @@ void main() {
     for (var i = 0; i < 3; i++) {
       await say(tester, '못 했어');
     }
-    await tester.tap(find.text('탐색하기 (1회 남음)')); // 전부 "못 했어"인 날은 탐색 1회
+    await tester.tap(find.bySemanticsLabel('탐색하기 (1회 남음)')); // 전부 "못 했어"인 날은 탐색 1회
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 2100)); // 찾는 중…
     await tester.pump();
     expect(bgm.lastRequested, BgmTrack.explore);
-    // 탐색 중에 다른 탭으로 가면 그 탭 곡 (탐색 곡은 챗봇 탭에서만)
-    await tester.tap(find.text('도감'));
-    await tester.pump();
-    expect(bgm.lastRequested, BgmTrack.home);
-    await tester.tap(find.text('챗봇'));
-    await tester.pump();
-    expect(bgm.lastRequested, BgmTrack.explore);
+    // 탐색 화면은 위 · 아래 바 없이 꽉 찬다 (12-08) — 다른 탭으로는 ◀ / 그만 으로 나간 뒤에
+    expect(find.text('도감'), findsNothing);
     await tester.tap(find.text('그만'));
     await tester.pump();
     await tester.pump();
