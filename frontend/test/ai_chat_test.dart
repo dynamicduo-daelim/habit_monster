@@ -151,6 +151,29 @@ void main() {
       expect(s.todayRecords['h1'], 45.0);
     });
 
+    test('다시 체크를 잘못 눌렀으면 그만둘 수 있고 아까 기록이 그대로 남는다 (12-08)', () async {
+      final s = GameState.sample(gold: 1240, balls: 1);
+      final c = ChatController(state: s);
+      await c.start();
+      for (var i = 0; i < 3; i++) {
+        await c.answer(false);
+      }
+      expect(s.checkedInToday, isTrue);
+      final before = Map.of(s.todayRecords);
+      for (final words in ['다시 체크 그만하기', '아 잘못 눌렀어', '취소', '그만', '그대로 둘게']) {
+        await c.recheck();
+        expect(c.rechecking, isTrue);
+        await c.sendText(words);
+        expect(c.rechecking, isFalse, reason: words);
+        expect(c.step, ChatStep.done);
+        expect(c.messages.last.text, '알겠어, 아까 기록 그대로 둘게!');
+        expect(s.todayRecords, before);
+      }
+      await c.recheck();
+      await c.sendText('30분 하고 그만했어'); // 숫자가 있으면 기록
+      expect(c.messages.last.text, isNot('알겠어, 아까 기록 그대로 둘게!'));
+    });
+
     test('위기 신호(safety)면 다음 습관으로 넘어가지 않는다', () async {
       final s = GameState.sample(gold: 1240, balls: 1);
       final repo =

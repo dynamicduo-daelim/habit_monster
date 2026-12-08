@@ -547,7 +547,7 @@ class _ChatScreenState extends State<ChatScreen> {
       child: ListView(
         scrollDirection: Axis.horizontal,
         children: [
-          for (final r in replies) ...[
+          for (final r in [if (c.rechecking) '다시 체크 그만하기', ...replies]) ...[
             Semantics(
               button: true,
               label: '$r 보내기',

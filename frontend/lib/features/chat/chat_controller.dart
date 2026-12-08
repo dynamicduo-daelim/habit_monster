@@ -62,6 +62,10 @@ class ChatController extends ChangeNotifier {
 
   /// 확정한 기록을 고치려고 다시 묻는 중 ([recheck]).
   bool _rechecking = false;
+  bool get rechecking => _rechecking;
+
+  /// 다시 체크를 그만두겠다는 말. 숫자가 섞이면 기록으로 본다 ("30분 하고 그만했어").
+  static final _cancelWords = RegExp(r'잘못 ?눌|취소|그만 ?(할|하|둘)|^그만[.!~ ]*$|그대로 ?(둘|둬)');
 
   /// 챗봇이 대답을 만드는 중 (AI 연결 시 입력을 막고 "…"을 보여준다).
   bool busy = false;
@@ -204,6 +208,7 @@ class ChatController extends ChangeNotifier {
     if (text.isEmpty || busy) return;
     if (step == ChatStep.done) return _talk(text);
     if (step != ChatStep.yesNo && step != ChatStep.amount) return;
+    if (_rechecking && !RegExp(r'\d').hasMatch(text) && _cancelWords.hasMatch(text)) return _cancelRecheck(text);
     final asking = currentHabit;
     final history = _recentHistory();
     messages.add(ChatMessage.me(text));
@@ -355,6 +360,17 @@ class ChatController extends ChangeNotifier {
     _askedAgain.clear();
     messages.add(ChatMessage.bot(await _think(brain.recheckIntro())));
     await _ask(0);
+  }
+
+  /// 다시 체크 그만두기 (12-08): 서버에는 마지막 답 뒤에야 보내므로, 답을 버리면 아까 기록 그대로다.
+  Future<void> _cancelRecheck(String text) async {
+    messages.add(ChatMessage.me(text));
+    _rechecking = false;
+    _answers.clear();
+    _askedAgain.clear();
+    step = ChatStep.done;
+    messages.add(ChatMessage.bot('알겠어, 아까 기록 그대로 둘게!'));
+    _notify();
   }
 
   /// 마지막 답까지 받으면 한 번에 확정: 상위 3개 반영 · 골드 · 레벨업 · 오늘 탐색 횟수.
