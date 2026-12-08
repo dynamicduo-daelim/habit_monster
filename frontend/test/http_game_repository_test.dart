@@ -527,7 +527,7 @@ void main() {
       expect(mouse.inField, isTrue);
     });
 
-    test('대화 상대 · 말 걸기는 서버, 필드 끌기 호감도는 서버 모드에서 0 (D-46)', () async {
+    test('대화 상대 · 말 걸기 · 필드 끌기는 서버, 끌기는 하루 한 번만 보낸다', () async {
       final (s, r, routes) = await loaded();
       routes['PUT /me/partner'] = {'partnerMonsterId': 10};
       await r.setPartner(s.monsterByUid('10')!);
@@ -537,11 +537,17 @@ void main() {
       routes['GET /monsters/10/line'] = {'affectionTier': 'MID', 'line': '오늘도 뛸 거지?'};
       expect(await r.talk(s.monsterByUid('10')!), '오늘도 뛸 거지?');
 
-      final before = requests.length;
       final monkey = s.monsterByUid('10')!;
+      monkey.draggedToday = false;
+      routes['POST /monsters/10/affection'] = {'affection': monkey.affection + 1, 'gain': 1};
       final affection = monkey.affection;
-      expect(await r.dragMonster(monkey), 0);
-      expect((monkey.affection, requests.length), (affection, before));
+      expect(await r.dragMonster(monkey), 1);
+      expect(jsonDecode(requests.last.body), {'action': 'DRAG'});
+      expect((monkey.affection, monkey.draggedToday), (affection + 1, true));
+
+      final before = requests.length;
+      expect(await r.dragMonster(monkey), 0); // 오늘 이미 받음 — 요청 없음
+      expect(requests.length, before);
     });
   });
 

@@ -7,6 +7,7 @@ import 'core/api/api_client.dart';
 import 'core/auth/auth_service.dart';
 import 'core/auth/http_auth_service.dart';
 import 'core/auth/login_prefs.dart';
+import 'core/state/chat_history.dart';
 import 'core/state/study_timer.dart';
 import 'core/state/unlocks.dart';
 import 'core/auth/social_login.dart';
@@ -26,5 +27,6 @@ Future<void> main() async {
       api: api,
       loginPrefs: SecureLoginPrefsStore(),
       timerStore: SecureStudyTimerStore(),
-      unlockStore: SecureUnlockStore()));
+      unlockStore: SecureUnlockStore(),
+      chatStore: SecureChatHistoryStore()));
 }

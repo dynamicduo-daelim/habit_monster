@@ -7,6 +7,8 @@ import '../constants/economy.dart';
 import 'game_repository.dart';
 import 'game_state.dart';
 import 'habit_history.dart';
+import 'study_timer.dart';
+import 'surprise_seen.dart';
 
 /// 서버 API로 동작하는 [GameRepository] (`API_BASE_URL`을 주고 빌드했을 때).
 ///
@@ -18,7 +20,7 @@ import 'habit_history.dart';
 /// - 몬스터 `uid` = 서버 `userMonsterId` 문자열, 종 = `imageKey`(= 종 코드 = 앱 종 id)
 /// - 습관 `id` = 서버 `habitId` 문자열, 측정 항목 = `GET /measure-types`의 (카테고리, 순서) ↔ `measureTypeId`
 /// - 아이템 = [Catalog.itemByServerCode]
-class HttpGameRepository implements GameRepository {
+class HttpGameRepository implements GameRepository, TimerRemote {
   HttpGameRepository(this.state, this.api, {HabitHistoryStore? history}) : history = history ?? SecureHabitHistory();
 
   final GameState state;
@@ -186,6 +188,7 @@ class HttpGameRepository implements GameRepository {
       inField: d['location'] == 'FIELD',
       pettedToday: actions['pet'] as bool,
       playedToday: actions['play'] as bool,
+      draggedToday: actions['drag'] as bool? ?? false,
       // 오늘 쿠키를 먹었는지 (#41) — 서버가 아직 안 주면 false, 그때는 줄 때 409를 받아 표시한다
       fedToday: actions['feed'] as bool? ?? false,
     );
@@ -326,6 +329,7 @@ class HttpGameRepository implements GameRepository {
     required List<(String, String)> history,
     required Map<String, double> draft,
     String? askingHabitId,
+    Set<String> askedAgainHabitIds = const {},
   }) async {
     final Map<String, dynamic> res;
     try {
@@ -339,6 +343,7 @@ class HttpGameRepository implements GameRepository {
           for (final e in draft.entries) {'habitId': int.parse(e.key), 'done': e.value > 0, 'value': e.value},
         ],
         'askingHabitId': askingHabitId == null ? null : int.parse(askingHabitId),
+        'askedAgainHabitIds': [for (final id in askedAgainHabitIds) int.parse(id)],
       }) as Map<String, dynamic>;
     } on ApiException catch (e) {
       if (e.code == 'AI_RATE_LIMITED') return null;
@@ -528,9 +533,14 @@ class HttpGameRepository implements GameRepository {
     }
   }
 
-  /// 필드 끌기 호감도(D-20)는 명세 · DB에 없어 **서버 모드에서는 오르지 않는다** (결정 D-46). 끌기 자체는 화면에서 그대로 된다.
+  /// 필드에서 끌어 옮기기 (`POST /monsters/{id}/affection` DRAG, 명세 v7). 몬스터마다 하루 한 번 — 이미 받은 날은 보내지 않는다.
   @override
-  Future<int> dragMonster(OwnedMonster m) async => 0;
+  Future<int> dragMonster(OwnedMonster m) async {
+    if (m.draggedToday) return 0;
+    final res = await api.send('POST', '/monsters/${m.uid}/affection', body: {'action': 'DRAG'}) as Map<String, dynamic>;
+    state.applyDrag(m, affection: res['affection'] as int);
+    return res['gain'] as int;
+  }
 
   /// 가방에 넣기 · 꺼내기 (`PATCH /monsters/{id}/location`). 필드 1마리 넣기 · 꽉 찼을 때 꺼내기는 서버를 부르지 않고 false.
   @override
@@ -589,7 +599,7 @@ class HttpGameRepository implements GameRepository {
         ];
     final sur = res['surprise'] as Map<String, dynamic>?;
     final surprise = sur == null ? null : one(sur, weekly: false);
-    state.applySurprise(surprise);
+    state.applySurprise(surprise, seen: surprise != null && await SurpriseSeen.isSeen(surprise.code));
     final gifts = [
       for (final g in (((r[1] as Map<String, dynamic>)['gifts'] as List?) ?? const []).cast<Map<String, dynamic>>())
         Gift(
@@ -693,6 +703,45 @@ class HttpGameRepository implements GameRepository {
 
   /// 카테고리 열기 (`POST /categories/{code}/unlock`, 중복 방지 키, 4-3). 해금권이 없거나 이미 연 길이면 서버를 부르지 않고 false.
   /// 시작 몬스터는 서버가 정한 자리(필드가 꽉 찼으면 가방)로 온다.
+  // ---------- 습관 타이머 (API 명세 9장) ----------
+
+  /// 앱의 타이머는 하나뿐이라, 서버에 걸려 있는 다른 타이머는 지난번에 못 끝낸 것이다 → 0분으로 끝내고 다시 한다.
+  Future<T> _clearingLeftover<T>(Future<T> Function() op) async {
+    try {
+      return await op();
+    } on ApiException catch (e) {
+      final left = e.timerId;
+      if (e.code != 'TIMER_ALREADY_RUNNING' || left == null) rethrow;
+      await stopTimer(left, 0);
+      return op();
+    }
+  }
+
+  Future<dynamic> _patchTimer(int id, String action, [int? focusMinutes]) => api.send('PATCH', '/timers/$id',
+      idempotent: true, body: {'action': action, if (focusMinutes != null) 'focusMinutes': focusMinutes});
+
+  @override
+  Future<int> startTimer(String habitId) => _clearingLeftover(() async {
+        final res = await api.send('POST', '/timers',
+            idempotent: true, body: {'businessDate': _businessDate, 'habitId': int.parse(habitId)}) as Map<String, dynamic>;
+        return res['timerId'] as int;
+      });
+
+  @override
+  Future<void> pauseTimer(int id) => _patchTimer(id, 'PAUSE');
+
+  @override
+  Future<void> resumeTimer(int id) => _clearingLeftover(() => _patchTimer(id, 'RESUME'));
+
+  @override
+  Future<void> stopTimer(int id, int focusMinutes) async {
+    try {
+      await _patchTimer(id, 'STOP', focusMinutes);
+    } on ApiException catch (e) {
+      if (e.code != 'TIMER_NOT_RUNNING') rethrow; // 서버가 이미 끝낸 것(최대 시간 등)은 괜찮다
+    }
+  }
+
   @override
   Future<bool> openCategory(String categoryId) async {
     if (!state.canOpenCategory || state.pickedCategories.contains(categoryId)) return false;

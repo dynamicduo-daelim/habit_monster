@@ -129,6 +129,7 @@ class GrowthApiTest extends PostgresTest {
 		long monkey = monster(E, 1);
 		potions(E, "COOKIE", 2);
 		int before = affection(monkey);
+		as(access, get("/monsters/" + monkey)).andExpect(jsonPath("$.todayActions.feed").value(false)); // 먹기 전
 		feed(access, monkey, "COOKIE").andExpect(status().isOk())
 			.andExpect(jsonPath("$.expGained").value(0))
 			.andExpect(jsonPath("$.levelBefore").value(1))
@@ -145,6 +146,8 @@ class GrowthApiTest extends PostgresTest {
 			.andExpect(jsonPath("$.code").value("ALREADY_DONE_TODAY"));
 		assertThat(potionCount("COOKIE")).isEqualTo(1);
 		assertThat(affection(monkey)).isEqualTo(before + 2);
+
+		as(access, get("/monsters/" + monkey)).andExpect(jsonPath("$.todayActions.feed").value(true)); // 앱이 다시 켜져도 안다
 
 		// 다른 몬스터는 따로 하루 한 번
 		feed(access, monster(E, 6), "COOKIE").andExpect(status().isOk())

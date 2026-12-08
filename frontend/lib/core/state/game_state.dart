@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/widgets.dart';
@@ -6,6 +7,7 @@ import '../../data/catalog.dart';
 import '../../data/models.dart';
 import '../../data/results.dart';
 import '../constants/economy.dart';
+import 'surprise_seen.dart';
 
 /// 그날 습관을 얼마나 했는지: 전부 목표 달성 / 일부만.
 enum DayHabitResult { all, partial }
@@ -177,14 +179,15 @@ class GameState extends ChangeNotifier {
   /// 사용자가 이 깜짝 퀘스트를 이미 봤는지 (알림을 띄웠거나 퀘스트 탭에서 확인). 안 봤으면 `!` · 탭 빨간 점.
   bool surpriseSeen = true;
 
-  /// 조회 결과를 옮긴다. 다른 퀘스트가 나타났으면(코드가 다르면) "안 봄"으로 돌린다.
+  /// 조회 결과를 옮긴다. 다른 퀘스트가 나타났으면(코드가 다르면) [seen](기기 기록)을 따른다.
+  /// 끝낸 퀘스트나 기기에 본 기록이 있는 퀘스트는 "봄" — 빨간 점이 없다.
   void applySurprise(Quest? q, {bool seen = false}) {
     final changed = surprise?.code != q?.code;
     surprise = q;
-    if (q == null) {
+    if (q == null || q.done || seen) {
       surpriseSeen = true;
     } else if (changed) {
-      surpriseSeen = seen;
+      surpriseSeen = false;
     }
     notifyListeners();
   }
@@ -192,6 +195,8 @@ class GameState extends ChangeNotifier {
   void markSurpriseSeen() {
     if (surpriseSeen) return;
     surpriseSeen = true;
+    final code = surprise?.code;
+    if (code != null) unawaited(SurpriseSeen.markSeen(code)); // 어디서 봤든 기기에 남긴다 (앱을 다시 켜도 점이 안 뜨게)
     notifyListeners();
   }
 
@@ -916,6 +921,13 @@ class GameState extends ChangeNotifier {
     } else {
       m.playedToday = true;
     }
+    notifyListeners();
+  }
+
+  /// 필드 끌기(`DRAG`) 응답. 오늘 이미 받았으면 서버가 200 `gain: 0`.
+  void applyDrag(OwnedMonster m, {required int affection}) {
+    m.affection = affection;
+    m.draggedToday = true;
     notifyListeners();
   }
 

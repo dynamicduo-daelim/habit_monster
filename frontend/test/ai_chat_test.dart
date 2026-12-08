@@ -27,6 +27,7 @@ class _FakeAiRepo extends LocalGameRepository {
   _FakeAiRepo(super.state, this.reply);
   final InterpretResult? Function(String message) reply;
   final calls = <(String, List<(String, String)>, String?)>[];
+  final askedAgain = <Set<String>>[];
 
   @override
   Future<InterpretResult?> interpret({
@@ -34,7 +35,9 @@ class _FakeAiRepo extends LocalGameRepository {
     required List<(String, String)> history,
     required Map<String, double> draft,
     String? askingHabitId,
+    Set<String> askedAgainHabitIds = const {},
   }) async {
+    askedAgain.add({...askedAgainHabitIds});
     calls.add((message, history, askingHabitId));
     return reply(message);
   }
@@ -111,6 +114,64 @@ void main() {
       await c.sendValue(2);
       expect(s.checkedInToday, isTrue);
       expect(s.todayRecords, {'h1': 30.0, 'h2': 60.0, 'h3': 2.0});
+    });
+
+    test('한 번 되물은 습관은 서버에 알리고, 또 못 알아들으면 같은 질문 대신 말하는 법을 알려 준다 (12-08)', () async {
+      final s = GameState.sample(gold: 1240, balls: 1);
+      final repo = _FakeAiRepo(
+        s,
+        (m) => m == '했어'
+            ? const InterpretResult(reply: '오!', answers: {}, askAgainHabitId: 'h1', askAgainQuestion: '몇 분 했어?')
+            : const InterpretResult(reply: '그렇구나', answers: {}),
+      );
+      final c = ChatController(state: s, repository: repo);
+      await c.start();
+      await c.sendText('했어');
+      await c.sendText('두 컵');
+      expect(repo.askedAgain, [<String>{}, {'h1'}]);
+      expect(c.currentHabit!.id, 'h1');
+      expect(c.step, ChatStep.amount);
+      expect(c.messages.last.text, contains('숫자와 단위'));
+      expect(c.messages.where((m) => m.text.contains('오늘 했어?')), hasLength(1));
+    });
+
+    test('"목표보다 더 했어"는 숫자를 말하지 않고, 기록은 목표의 1.5배 (12-08)', () async {
+      final s = GameState.sample(gold: 1240, balls: 1);
+      final repo = _FakeAiRepo(s, (_) => const InterpretResult(reply: '', answers: {}));
+      final c = ChatController(state: s, repository: repo);
+      await c.start();
+      await c.answer(true); // 아침 러닝 30분
+      await c.sendMore();
+      final texts = c.messages.map((m) => m.text).toList();
+      expect(texts, containsAllInOrder(['목표보다 더 했어', '30분보다 더 했구나!']));
+      expect(texts.where((t) => t.contains('45')), isEmpty);
+      expect(repo.calls, isEmpty); // AI에 보내지 않는다
+      await c.answer(false);
+      await c.answer(false);
+      expect(s.todayRecords['h1'], 45.0);
+    });
+
+    test('다시 체크를 잘못 눌렀으면 그만둘 수 있고 아까 기록이 그대로 남는다 (12-08)', () async {
+      final s = GameState.sample(gold: 1240, balls: 1);
+      final c = ChatController(state: s);
+      await c.start();
+      for (var i = 0; i < 3; i++) {
+        await c.answer(false);
+      }
+      expect(s.checkedInToday, isTrue);
+      final before = Map.of(s.todayRecords);
+      for (final words in ['다시 체크 그만하기', '아 잘못 눌렀어', '취소', '그만', '그대로 둘게']) {
+        await c.recheck();
+        expect(c.rechecking, isTrue);
+        await c.sendText(words);
+        expect(c.rechecking, isFalse, reason: words);
+        expect(c.step, ChatStep.done);
+        expect(c.messages.last.text, '알겠어, 아까 기록 그대로 둘게!');
+        expect(s.todayRecords, before);
+      }
+      await c.recheck();
+      await c.sendText('30분 하고 그만했어'); // 숫자가 있으면 기록
+      expect(c.messages.last.text, isNot('알겠어, 아까 기록 그대로 둘게!'));
     });
 
     test('위기 신호(safety)면 다음 습관으로 넘어가지 않는다', () async {
@@ -203,6 +264,31 @@ void main() {
   });
 
   group('공부 타이머', () {
+    testWidgets('마지막에 고른 습관을 앱을 다시 켜도 기억한다 (12-07)', (tester) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final store = MemoryStudyTimerStore();
+      final s = GameState.sample();
+      Future<void> open(StudyTimer t) => tester.pumpWidget(
+          withGame(s, MaterialApp(home: Scaffold(body: StudyTimerView(key: UniqueKey(), timer: t)))));
+      await open(StudyTimer(store: store));
+      await tester.pump();
+      await tester.tap(find.widgetWithText(ChoiceChip, '전공 공부'));
+      await tester.pump();
+
+      final again = StudyTimer(store: store);
+      await open(again); // 저장한 것을 읽기 전에 화면이 먼저 뜬다
+      await again.restore();
+      await tester.pump();
+      expect(tester.widget<ChoiceChip>(find.widgetWithText(ChoiceChip, '전공 공부')).selected, isTrue);
+    });
+
+    test('분 단위 습관은 공부가 아니어도 고를 수 있다 (D-63)', () {
+      final s = GameState.sample(); // 아침 러닝(운동, 분) · 전공 공부(분) · 물(L)
+      expect(StudyTimerView.timerHabits(s).map((h) => h.id), ['h1', 'h2']);
+    });
+
     test('시작 · 일시정지 · 이어서 · 끝내기 → 일시정지를 뺀 분이 그날 쌓인다', () async {
       var now = DateTime(2026, 10, 30, 19, 0);
       final store = MemoryStudyTimerStore();
@@ -303,11 +389,11 @@ void main() {
       await tester.tap(find.text('챗봇'));
       await tester.pump();
       await tester.pump();
-      expect(find.text('공부 타이머'), findsNothing); // [챗봇 | 공부 타이머] 칸은 없앴다
-      await tester.tap(find.bySemanticsLabel('공부 타이머'));
+      expect(find.text('집중 타이머'), findsNothing); // [챗봇 | 공부 타이머] 칸은 없앴다
+      await tester.tap(find.bySemanticsLabel('집중 타이머'));
       await tester.pump();
       expect(find.byType(StudyTimerView), findsOneWidget);
-      expect(find.text('공부 타이머'), findsOneWidget); // 타이머 화면 제목
+      expect(find.text('집중 타이머'), findsOneWidget); // 타이머 화면 제목
       await tester.pump(); // 집중 모드: 위 · 아래 바가 사라진다 (12-07)
       expect(find.text('챗봇'), findsNothing);
       // 내리지 않아도 시작 버튼까지 한 화면에 (11-02)
@@ -322,7 +408,7 @@ void main() {
       expect(find.text('1번째 집중'), findsOneWidget);
       await tester.tap(find.text('끝내기'));
       await tester.pump();
-      expect(timer.todayMinutes('h2'), 12);
+      expect(timer.todayMinutes('h1'), 12); // 기본 선택 = 목록 첫 습관(아침 러닝)
       expect(find.textContaining('· 오늘 12분'), findsOneWidget);
       expect(find.text('수고했어!'), findsOneWidget);
       expect(find.text('챗봇에 기록하러'), findsOneWidget);
@@ -358,7 +444,7 @@ void main() {
       expect(find.text('30:00'), findsOneWidget);
 
       // 처음엔 대화 상대 한 마리 → 한 마리 더
-      await tester.tap(find.bySemanticsLabel('같이 공부할 친구 바꾸기'));
+      await tester.tap(find.bySemanticsLabel('함께할 친구 바꾸기'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 400));
       expect(find.text('내 루틴몬'), findsOneWidget);
