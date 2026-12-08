@@ -61,7 +61,7 @@ Map<String, Object> _server({bool checkedIn = false, String date = '2026-10-18'}
       },
       'GET /monsters/11': {
         'userMonsterId': 11, 'imageKey': 'mouse', 'level': 1, 'expInLevel': 0, 'expRequired': 125, 'affection': 30,
-        'todayActions': {'pet': false, 'play': false}, 'location': 'BAG', 'isPartner': true,
+        'todayActions': {'pet': false, 'play': false, 'feed': true}, 'location': 'BAG', 'isPartner': true,
       },
       'GET /inventory': {
         'items': [
@@ -211,6 +211,9 @@ void main() {
     final monkey = s.monsterByUid('10')!;
     expect((monkey.speciesId, monkey.level, monkey.exp, monkey.affection), ('monkey', 7, 40, 60));
     expect((monkey.inField, monkey.pettedToday, monkey.playedToday), (true, true, false));
+    // 오늘 쿠키 (#41): 서버가 feed를 주면 그 값, 안 주면 false
+    expect(monkey.fedToday, isFalse);
+    expect(s.monsters.firstWhere((m) => m.uid == '11').fedToday, isTrue);
     expect(s.monsterByUid('11')!.inField, isFalse);
     expect(s.chatPartnerUid, '11');
     expect(s.caughtSpecies, containsAll(['monkey', 'mouse']));

@@ -304,4 +304,36 @@ void main() {
     expect(find.text('여기로 끌어다 놓아요'), findsNothing);
     await tester.pump(const Duration(seconds: 4));
   });
+
+  testWidgets('오늘 쿠키를 먹은 몬스터: 쿠키 칸은 흐리고 못 준다, 쿠키만 없으면 상점 안내도 없음 (#41)', (tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final state = GameState.sample(gold: 1240, balls: 1);
+    final monkey = state.monsterByUid('m1')!..fedToday = true;
+    state.inventory
+      ..['s'] = 1
+      ..['m'] = 1
+      ..['l'] = 1
+      ..['cookie'] = 0;
+    await tester.pumpWidget(withGame(state, const MaterialApp(home: MainShell(initialTab: MainShell.homeTab))));
+    await tester.pump();
+    await tester.runAsync(() async {
+      for (final e in find.byType(Image).evaluate()) {
+        await precacheImage((e.widget as Image).image, e);
+      }
+    });
+    await tester.pump();
+    await tester.tap(find.bySemanticsLabel('불씨 원숭이 정보 보기'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.bySemanticsLabel('쿠키, 오늘은 먹었어요'), findsOneWidget);
+    expect(find.text('간식이 부족해요? 상점 가기 ▶'), findsNothing);
+    final aff = monkey.affection;
+    await tester.tap(find.byKey(const ValueKey('feed_cookie')));
+    await tester.pump();
+    expect(find.text('오늘은 먹었어요 · 내일 또!'), findsOneWidget);
+    expect(monkey.affection, aff);
+    await tester.pump(const Duration(seconds: 6));
+  });
 }

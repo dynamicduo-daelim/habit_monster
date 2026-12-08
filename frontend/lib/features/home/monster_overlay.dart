@@ -999,7 +999,8 @@ class _MonsterOverlayState extends State<MonsterOverlay> {
 
   /// 간식 주기 (12-08 "간식 주기가 답답함"): 물약 3 · 쿠키를 한 줄 네 칸으로, 누르면 바로 준다 (끌어다 놓아도 됨).
   Widget _feedPanel(GameState s) {
-    final short = Catalog.feedItems.any((it) => (s.inventory[it.id] ?? 0) <= 0);
+    // 상점 안내는 지금 줄 수 있는 간식이 모자랄 때만 (#41 — 오늘 이미 쿠키를 먹었으면 쿠키가 0개여도 띄우지 않음)
+    final short = Catalog.feedItems.any((it) => (s.inventory[it.id] ?? 0) <= 0 && !(it.isSnack && m.fedToday));
     final all = [...Catalog.items, Catalog.cookie];
     return _panel(
       '간식 주기',
@@ -1036,9 +1037,11 @@ class _MonsterOverlayState extends State<MonsterOverlay> {
 
   Widget _feedTile(GameState s, ShopItem it) {
     final n = s.inventory[it.id] ?? 0;
-    final sub = it.isSnack ? (m.fedToday ? '♥ 받음' : '♥+${it.affection}') : '+${it.exp}';
+    // 쿠키는 몬스터마다 하루 한 번 (서버가 409로 거절) — 오늘 먹었으면 흐리게 · 끌기 없음 (#41)
+    final eaten = it.isSnack && m.fedToday;
+    final sub = it.isSnack ? (eaten ? '오늘은 먹었어요' : '♥+${it.affection}') : '+${it.exp}';
     Widget tile({bool lifted = false}) => Opacity(
-          opacity: n > 0 ? 1 : 0.45,
+          opacity: n > 0 && !eaten ? 1 : 0.45,
           child: Container(
             height: 84,
             decoration: BoxDecoration(
@@ -1081,16 +1084,16 @@ class _MonsterOverlayState extends State<MonsterOverlay> {
         );
     final tile0 = Semantics(
       button: true,
-      label: '${it.name} 먹이기',
+      label: eaten ? '${it.name}, 오늘은 먹었어요' : '${it.name} 먹이기',
       excludeSemantics: true,
-      onTap: n > 0 ? () => _feed(it) : null,
+      onTap: n > 0 && !eaten ? () => _feed(it) : null,
       child: GestureDetector(
         key: ValueKey('feed_${it.id}'),
-        onTap: n > 0 ? () => _feed(it) : null,
+        onTap: eaten ? () => _shell.toast('오늘은 먹었어요 · 내일 또!') : (n > 0 ? () => _feed(it) : null),
         child: tile(),
       ),
     );
-    if (n <= 0) return tile0;
+    if (n <= 0 || eaten) return tile0;
     // 끌어다 주기도 그대로 (Draggable은 손가락을 대는 즉시 시작해서 창 스크롤보다 먼저 잡는다)
     return Draggable<ShopItem>(
       data: it,

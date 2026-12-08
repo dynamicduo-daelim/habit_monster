@@ -186,6 +186,8 @@ class HttpGameRepository implements GameRepository {
       inField: d['location'] == 'FIELD',
       pettedToday: actions['pet'] as bool,
       playedToday: actions['play'] as bool,
+      // 오늘 쿠키를 먹었는지 (#41) — 서버가 아직 안 주면 false, 그때는 줄 때 409를 받아 표시한다
+      fedToday: actions['feed'] as bool? ?? false,
     );
   }
 
