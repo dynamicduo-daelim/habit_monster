@@ -834,6 +834,21 @@ public class HabitService {
 							scoring::overallRate)));
 	}
 
+	/** 습관 하나의 날짜별 결과. {@code doneByDay}는 점수를 받은 날 true, 0점인 날 false, 기록 없는 날은 키가 없다. */
+	public record HabitDays(long habitId, String name, String categoryCode, Map<LocalDate, Boolean> doneByDay) {
+	}
+
+	/** 진행 중(ACTIVE)인 습관의 기간 안 결과, 등록 순서. 다시 체크한 날은 최신 점수. */
+	@Transactional(readOnly = true)
+	public List<HabitDays> activeHabitDays(long userId, LocalDate from, LocalDate to) {
+		Map<Long, Map<LocalDate, Boolean>> done = habits.habitDayScores(userId, from, to).stream()
+			.collect(Collectors.groupingBy(HabitRepository.HabitDayScoreRow::habitId,
+					Collectors.toMap(HabitRepository.HabitDayScoreRow::checkinDate, r -> r.score() > 0)));
+		return habits.habits(userId, List.of("ACTIVE")).stream()
+			.map(h -> new HabitDays(h.habitId(), h.name(), h.categoryCode(), done.getOrDefault(h.habitId(), Map.of())))
+			.toList();
+	}
+
 	/**
 	 * 기간 안의 기록 요약 — 주간 퀘스트 판정용 (퀘스트 3단계, 명세 v9). 모두 <b>첫 제출</b> 기준이라 다시 체크해도 바뀌지 않는다.
 	 *

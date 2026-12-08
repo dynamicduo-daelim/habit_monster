@@ -39,7 +39,7 @@ class StatsApiTest extends PostgresTest {
 		return as(access, req.header(IdempotencyFilter.HEADER, UUID.randomUUID().toString())
 			.contentType(MediaType.APPLICATION_JSON)
 			.content("{\"businessDate\": \"" + dates.today() + "\", \"answers\": [{\"habitId\": " + habitId
-					+ ", \"done\": true, \"value\": " + value + "}]}"));
+					+ ", \"done\": " + (value > 0) + ", \"value\": " + value + "}]}"));
 	}
 
 	long habitId() {
@@ -128,5 +128,38 @@ class StatsApiTest extends PostgresTest {
 			.andExpect(jsonPath("$.categories[2].opened").value(false))
 			.andExpect(jsonPath("$.categories[2].level").doesNotExist())
 			.andExpect(jsonPath("$.categories[2].expRequired").doesNotExist());
+	}
+
+	@Test
+	void 습관별_7일은_점수를_받으면_true_0점이면_false_기록이_없으면_null() throws Exception {
+		String access = onboardedUser(E);
+		long user = userIdOf(E);
+		LocalDate today = dates.today();
+		checkedInOn(user, today.minusDays(7), 20); // 범위 밖
+		checkedInOn(user, today.minusDays(6), 10);
+		checkedInOn(user, today.minusDays(5), 0);
+
+		as(access, get("/stats")).andExpect(status().isOk())
+			.andExpect(jsonPath("$.habits.length()").value(1))
+			.andExpect(jsonPath("$.habits[0].habitId").value(habitId()))
+			.andExpect(jsonPath("$.habits[0].name").value("아침 러닝"))
+			.andExpect(jsonPath("$.habits[0].categoryCode").value("ex"))
+			.andExpect(jsonPath("$.habits[0].last7Days.length()").value(7))
+			.andExpect(jsonPath("$.habits[0].last7Days[0].date").value(today.minusDays(6).toString()))
+			.andExpect(jsonPath("$.habits[0].last7Days[0].done").value(true))
+			.andExpect(jsonPath("$.habits[0].last7Days[1].done").value(false))
+			.andExpect(jsonPath("$.habits[0].last7Days[2].done").value(nullValue()))
+			.andExpect(jsonPath("$.habits[0].last7Days[6].date").value(today.toString()))
+			.andExpect(jsonPath("$.habits[0].last7Days[6].done").value(nullValue()));
+
+		// 오늘 못 했다고 낸 뒤 다시 체크하면 최신 기록이 보인다
+		checkin(access, post("/checkins/today"), habitId(), 0).andExpect(status().isCreated());
+		as(access, get("/stats")).andExpect(jsonPath("$.habits[0].last7Days[6].done").value(false));
+		checkin(access, put("/checkins/today"), habitId(), 30).andExpect(status().isOk());
+		as(access, get("/stats")).andExpect(jsonPath("$.habits[0].last7Days[6].done").value(true));
+
+		// 진행 중이 아닌 습관은 빠진다
+		jdbc.update("update habit.habit set status = 'ENDED' where id = ?", habitId());
+		as(access, get("/stats")).andExpect(jsonPath("$.habits.length()").value(0));
 	}
 }
