@@ -152,6 +152,34 @@ void main() {
       expect(s.surprise, isNull);
       expect(s.surpriseSeen, isTrue);
     });
+
+    Map<String, dynamic> body({String status = 'IN_PROGRESS'}) => {
+          'surprise': {'code': 'SURPRISE_PLAY', 'title': '놀기', 'progress': 0, 'target': 1, 'rewardGold': 3, 'status': status},
+        };
+
+    test('앱을 새로 켰을 때 이미 끝낸 깜짝은 빨간 점이 없다', () async {
+      final s = GameState.empty();
+      await repo(s, body(status: 'DONE')).loadQuests();
+      expect(s.surpriseSeen, isTrue);
+    });
+
+    test('보고 있던 깜짝이 끝나면 빨간 점이 꺼진다', () async {
+      final s = GameState.empty();
+      await repo(s, body()).loadQuests();
+      expect(s.surpriseSeen, isFalse);
+      await repo(s, body(status: 'DONE')).loadQuests();
+      expect(s.surpriseSeen, isTrue);
+    });
+
+    test('한 번 본 깜짝은 앱을 새로 켜도 빨간 점이 없다', () async {
+      final first = GameState.empty();
+      await repo(first, body()).loadQuests();
+      first.markSurpriseSeen(); // 퀘스트 창을 펼쳐 봄
+      await pumpEventQueue();
+      final restarted = GameState.empty();
+      await repo(restarted, body()).loadQuests();
+      expect(restarted.surpriseSeen, isTrue);
+    });
   });
 
   Future<void> bigScreen(WidgetTester tester) async {

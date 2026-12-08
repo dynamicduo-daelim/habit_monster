@@ -52,8 +52,16 @@ public class StatsService {
 	public record LockedCategory(String code, String name, boolean opened) implements CategoryStat {
 	}
 
+	/** {@code done}은 점수를 받은 날 true, 0점인 날 false, 기록이 없는 날 null. */
+	public record HabitDay(LocalDate date, Boolean done) {
+	}
+
+	/** 진행 중인 습관 하나의 최근 7일 (성실도와 같은 7일, 오래된 날부터). */
+	public record HabitStat(long habitId, String name, String categoryCode, List<HabitDay> last7Days) {
+	}
+
 	/** {@code GET /stats}. */
-	public record Stats(Attendance attendance, Sincerity sincerity, List<CategoryStat> categories) {
+	public record Stats(Attendance attendance, Sincerity sincerity, List<CategoryStat> categories, List<HabitStat> habits) {
 	}
 
 	private final HabitService habits;
@@ -96,6 +104,12 @@ public class StatsService {
 							p.expRequired(), config.levelupGold());
 		}).toList();
 
-		return new Stats(new Attendance(streak.current(), streak.longest(), days), new Sincerity(week, average), categories);
+		List<HabitStat> habitStats = habits.activeHabitDays(userId, from7, today).stream()
+			.map(h -> new HabitStat(h.habitId(), h.name(), h.categoryCode(),
+					from7.datesUntil(today.plusDays(1)).map(d -> new HabitDay(d, h.doneByDay().get(d))).toList()))
+			.toList();
+
+		return new Stats(new Attendance(streak.current(), streak.longest(), days), new Sincerity(week, average), categories,
+				habitStats);
 	}
 }

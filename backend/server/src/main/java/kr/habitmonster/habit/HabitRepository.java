@@ -172,6 +172,18 @@ class HabitRepository {
 			.params(userId, from, to).query(DayScoreRow.class).list();
 	}
 
+	record HabitDayScoreRow(long habitId, LocalDate checkinDate, int score) {
+	}
+
+	/** {@code from} ~ {@code to} 체크인의 (습관, 날짜, 최신 점수) — 통계의 습관별 성적. */
+	List<HabitDayScoreRow> habitDayScores(long userId, LocalDate from, LocalDate to) {
+		return db.sql("""
+			select h.habit_id, c.checkin_date, h.score from habit.daily_checkin c
+			  join habit.habit_checkin h on h.daily_checkin_id = c.id
+			 where c.user_id = ? and c.checkin_date between ? and ?""")
+			.params(userId, from, to).query(HabitDayScoreRow.class).list();
+	}
+
 	/**
 	 * 첫 확정에서 반영된(상위 N개) 습관의 첫 확정 점수 — 날짜별. 첫 제출 성실도 = 이 점수들의 달성률 평균
 	 * ({@code HabitService.overallRate}와 같은 계산). 다시 체크해도 바뀌지 않는 값이다 (DB 트리거가 막음).

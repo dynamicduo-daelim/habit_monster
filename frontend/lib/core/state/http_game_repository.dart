@@ -7,6 +7,7 @@ import '../constants/economy.dart';
 import 'game_repository.dart';
 import 'game_state.dart';
 import 'study_timer.dart';
+import 'surprise_seen.dart';
 
 /// 서버 API로 동작하는 [GameRepository] (`API_BASE_URL`을 주고 빌드했을 때).
 ///
@@ -577,7 +578,7 @@ class HttpGameRepository implements GameRepository, TimerRemote {
         ];
     final sur = res['surprise'] as Map<String, dynamic>?;
     final surprise = sur == null ? null : one(sur, weekly: false);
-    state.applySurprise(surprise);
+    state.applySurprise(surprise, seen: surprise != null && await SurpriseSeen.isSeen(surprise.code));
     final gifts = [
       for (final g in (((r[1] as Map<String, dynamic>)['gifts'] as List?) ?? const []).cast<Map<String, dynamic>>())
         Gift(

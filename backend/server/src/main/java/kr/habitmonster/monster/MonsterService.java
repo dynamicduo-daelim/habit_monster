@@ -46,7 +46,7 @@ public class MonsterService {
 			String imageKey, int displayHeight, String facing, String location, boolean isPartner) {
 	}
 
-	public record TodayActions(boolean pet, boolean play, boolean drag) {
+	public record TodayActions(boolean pet, boolean play, boolean drag, boolean feed) {
 	}
 
 	/**
@@ -101,7 +101,8 @@ public class MonsterService {
 		return new MonsterDetail(m.userMonsterId(), m.speciesId(), m.name(), m.code(), m.categoryCode(),
 				config.stageOf(m.level()), m.rarity(), m.level(), expInLevel, max ? null : perLevel,
 				config.nextEvolutionLevel(m.level()), m.affection(), config.affectionMax(), config.affectionTier(m.affection()),
-				new TodayActions(actions.contains("PET"), actions.contains("PLAY"), actions.contains("DRAG")), m.location(),
+				new TodayActions(actions.contains("PET"), actions.contains("PLAY"), actions.contains("DRAG"),
+						actions.contains("FEED")), m.location(),
 				m.isPartner());
 	}
 
