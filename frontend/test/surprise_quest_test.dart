@@ -79,10 +79,27 @@ void main() {
       expect(questGoOf(_q('SURPRISE_PET_TWO')), QuestGo.field);
       expect(questGoOf(_q('DAILY_PET')), QuestGo.field);
       expect(questGoOf(_q('DAILY_CHECKIN')), QuestGo.habits);
+      expect(questGoOf(_q('DAILY_TIMER')), QuestGo.timer);
       expect(questGoOf(_q('WEEKLY_ATTEND', title: 'x')), QuestGo.field); // weekly 표시가 없으면 필드
       expect(questGoLabel(_q('SURPRISE_BUY_POTION')), '상점 가기 ▶');
       expect(questGoLabel(_q('COND_LONELY', mid: '7', mname: '불토끼')), '불토끼에게 가기 ▶');
     });
+  });
+
+  test('깜짝 · 조건 깜짝 20종은 할 일 설명이 있고, 일일 · 주간은 없다', () {
+    const codes = [
+      'SURPRISE_PET_TWO', 'SURPRISE_COOKIE', 'SURPRISE_EXPLORE', 'SURPRISE_MOVE', 'SURPRISE_PARTNER',
+      'SURPRISE_BUY_POTION', 'SURPRISE_TALK_THREE', 'SURPRISE_PLAY', 'SURPRISE_DRAG_TWO', 'SURPRISE_DEX_VIEW',
+      'COND_LONELY', 'COND_GLOOMY', 'COND_ONE_STEP', 'COND_HEAVY_WALLET', 'COND_EMPTY_SPOT',
+      'COND_PARTNER_TODAY', 'COND_UNKNOWN_SHADOW', 'COND_PARTNER_WORD', 'COND_FAMILY', 'COND_UNLOCK',
+    ];
+    for (final c in codes) {
+      expect(questHint(_q(c)), isNotNull, reason: c);
+    }
+    expect(questHint(_q('DAILY_PET')), isNull);
+    expect(questHint(_q('DAILY_TIMER')), contains('1분 이상'));
+    expect(questHint(_q('WEEKLY_ATTEND')), isNull);
+    expect(questHint(_q('COND_LONELY', mid: '7', mname: '불토끼')), '불토끼 쓰다듬기');
   });
 
   group('이미 알렸음 기록', () {
@@ -135,6 +152,34 @@ void main() {
       expect(s.surprise, isNull);
       expect(s.surpriseSeen, isTrue);
     });
+
+    Map<String, dynamic> body({String status = 'IN_PROGRESS'}) => {
+          'surprise': {'code': 'SURPRISE_PLAY', 'title': '놀기', 'progress': 0, 'target': 1, 'rewardGold': 3, 'status': status},
+        };
+
+    test('앱을 새로 켰을 때 이미 끝낸 깜짝은 빨간 점이 없다', () async {
+      final s = GameState.empty();
+      await repo(s, body(status: 'DONE')).loadQuests();
+      expect(s.surpriseSeen, isTrue);
+    });
+
+    test('보고 있던 깜짝이 끝나면 빨간 점이 꺼진다', () async {
+      final s = GameState.empty();
+      await repo(s, body()).loadQuests();
+      expect(s.surpriseSeen, isFalse);
+      await repo(s, body(status: 'DONE')).loadQuests();
+      expect(s.surpriseSeen, isTrue);
+    });
+
+    test('한 번 본 깜짝은 앱을 새로 켜도 빨간 점이 없다', () async {
+      final first = GameState.empty();
+      await repo(first, body()).loadQuests();
+      first.markSurpriseSeen(); // 퀘스트 창을 펼쳐 봄
+      await pumpEventQueue();
+      final restarted = GameState.empty();
+      await repo(restarted, body()).loadQuests();
+      expect(restarted.surpriseSeen, isTrue);
+    });
   });
 
   Future<void> bigScreen(WidgetTester tester) async {
@@ -162,6 +207,7 @@ void main() {
       await tester.pumpWidget(host(withSurprise));
       expect(find.text('깜짝 퀘스트'), findsOneWidget);
       expect(find.text('오늘은 둘이서'), findsOneWidget);
+      expect(find.text('서로 다른 몬스터 2마리 쓰다듬기'), findsOneWidget); // 할 일 설명
       expect(tester.getTopLeft(find.text('깜짝 퀘스트')).dy, lessThan(tester.getTopLeft(find.text('일일 퀘스트')).dy));
     });
 
@@ -204,6 +250,7 @@ void main() {
     await tester.tap(find.text('열기'));
     await tester.pumpAndSettle();
     expect(find.text('물약 사기'), findsOneWidget);
+    expect(find.text('상점에서 하급 물약 사기'), findsOneWidget);
     expect(find.text('보상 3G'), findsOneWidget);
     expect(find.text('상점 가기 ▶'), findsOneWidget);
     expect(find.text('알겠어요'), findsNothing);
@@ -225,9 +272,9 @@ void main() {
     await tester.pump(const Duration(milliseconds: 50));
     expect(find.text('!'), findsOneWidget); // 몬스터 옆 느낌표
 
-    await tester.pump(const Duration(milliseconds: 1250));
+    await tester.pump(const Duration(milliseconds: 420));
     expect(find.text('깜짝 퀘스트가 나타났어요!'), findsOneWidget); // 한 줄
-    await tester.pump(const Duration(milliseconds: 1850));
+    await tester.pump(const Duration(milliseconds: 620));
     await tester.pump(const Duration(milliseconds: 400));
     expect(find.text('탐험가의 하루'), findsOneWidget); // 팝업
     expect(find.text('탐색하러 가기 ▶'), findsOneWidget);

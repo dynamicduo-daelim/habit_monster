@@ -4,6 +4,7 @@ import 'core/api/api_client.dart';
 import 'core/audio/bgm.dart';
 import 'core/auth/auth_service.dart';
 import 'core/auth/login_prefs.dart';
+import 'core/state/chat_history.dart';
 import 'core/state/unlocks.dart';
 import 'core/state/game_repository.dart';
 import 'core/state/game_state.dart';
@@ -17,7 +18,7 @@ import 'features/auth/auth_gate.dart';
 /// 배경음악(BgmScope)을 하위 위젯에 내려준다.
 class HabitMonsterApp extends StatefulWidget {
   const HabitMonsterApp(
-      {super.key, this.authService, this.bgm, this.api, this.loginPrefs, this.timerStore, this.unlockStore});
+      {super.key, this.authService, this.bgm, this.api, this.loginPrefs, this.timerStore, this.unlockStore, this.chatStore});
 
   /// 테스트나 서버 연결 때 다른 인증 구현을 넣는다 (기본: 앱 안에서만 동작하는 FakeAuthService).
   final AuthService? authService;
@@ -34,6 +35,9 @@ class HabitMonsterApp extends StatefulWidget {
 
   /// 단계별 열기 보관함 (기본: 메모리 — 앱에선 `main.dart`가 기기 저장소를 넣는다, D-100).
   final UnlockStore? unlockStore;
+
+  /// 챗봇 지난 대화 보관함 (기본: 메모리 — 앱에선 `main.dart`가 기기 저장소를 넣는다).
+  final ChatHistoryStore? chatStore;
 
   /// 테스트에선 소리 없는 [SilentBgm] (기본: 실제로 재생하는 [AudioBgm]).
   final Bgm? bgm;
@@ -54,7 +58,9 @@ class _HabitMonsterAppState extends State<HabitMonsterApp> {
     prefsStore: widget.loginPrefs,
   );
   late final StudyTimer _timer = StudyTimer(store: widget.timerStore);
-  late final Unlocks _unlocks = Unlocks(widget.unlockStore ?? MemoryUnlockStore())..load();
+  late final Unlocks _unlocks = Unlocks(widget.unlockStore ?? MemoryUnlockStore());
+
+  late final ChatHistoryStore _chatStore = widget.chatStore ?? MemoryChatHistoryStore();
 
   GameState _newState() => widget.api != null ? GameState.empty() : GameState.sample();
 
@@ -68,6 +74,7 @@ class _HabitMonsterAppState extends State<HabitMonsterApp> {
     super.initState();
     // 서버가 "날짜가 바뀌었다"고 거절하면 오늘 데이터를 다시 불러온다
     widget.api?.onBusinessDateChanged = () => _repository.load();
+    _auth.addListener(() => _unlocks.use(_auth.session?.userId)); // 단계별 열기는 계정별
     _auth.restore();
     _timer.restore();
   }
@@ -94,7 +101,9 @@ class _HabitMonsterAppState extends State<HabitMonsterApp> {
 
   @override
   Widget build(BuildContext context) {
-    return StudyTimerScope(
+    return ChatHistoryScope(
+      store: _chatStore,
+      child: StudyTimerScope(
       notifier: _timer,
       child: AuthScope(
       notifier: _auth,
@@ -121,6 +130,7 @@ class _HabitMonsterAppState extends State<HabitMonsterApp> {
           ),
         ),
       ),
+    ),
     ),
     );
   }

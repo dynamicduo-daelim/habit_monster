@@ -97,6 +97,9 @@ class _MonsterOverlayState extends State<MonsterOverlay> {
   }
   _Tab _tab = _Tab.feed;
   String? _emote;
+
+  /// 쓰다듬기 요청을 보내 놓고 응답을 기다리는 중 — 그동안의 문지름은 무시한다 (효과 · 요청이 여러 번 나가던 원인).
+  bool _petting = false;
   double _jump = 0;
   bool _squish = false;
   double _rubProg = 0;
@@ -219,6 +222,8 @@ class _MonsterOverlayState extends State<MonsterOverlay> {
 
   /// 말 걸기: 서버 모드면 서버 대사(`GET /monsters/{id}/line`), 아니거나 실패하면 앱 대사.
   Future<void> _talk() async {
+    _hop(1); // 몸짓은 바로, 대사는 응답이 온 뒤
+    _showEmote('dots');
     var line = await runGameAction(context, (r) => r.talk(m), onError: (_) {});
     if (!mounted) return;
     if (line == null) {
@@ -305,7 +310,7 @@ class _MonsterOverlayState extends State<MonsterOverlay> {
 
   /// 손으로 문지르기: 몬스터 위를 문지른 거리만큼 게이지가 차고, 다 차면 오늘의 쓰다듬기 완료.
   void _rubAt(Offset p, Size stage) {
-    if (!_petMode) return;
+    if (!_petMode || _petting) return;
     final last = _last;
     _last = p;
     final onMon = p.dx > stage.width * 0.25 && p.dx < stage.width * 0.75 && p.dy > stage.height * 0.3;
@@ -333,29 +338,20 @@ class _MonsterOverlayState extends State<MonsterOverlay> {
   }
 
   Future<void> _finishPet(Size stage) async {
+    if (_petting) return;
+    _petting = true;
     final before = tierOf(m.affection);
-    final gain = await runGameAction(context, (r) => r.pet(m));
-    if (gain == null || !mounted) return;
+    // 몸짓 · 표정은 바로 보여 주고, 호감도 수치는 서버 응답 뒤에
     final pops = [for (var i = 0; i < 3; i++) _Pop(stage.width / 2 - 34 + i * 24)];
     setState(() {
-      _rubProg = 0;
       _squish = true;
       _pops
         ..clear()
         ..addAll(pops);
-      _line = _randomLine();
     });
     _showEmote('heart');
     _hop(2);
     HapticFeedback.mediumImpact(); // 손에 "톡" — 완료한 느낌
-    setState(() {
-      _stamp = gain > 0 ? '♥ +$gain' : '♥ 최대';
-      _stampSeq++;
-    });
-    final seq = _stampSeq;
-    _later(1700, () {
-      if (_stampSeq == seq) setState(() => _stamp = null);
-    });
     _later(40, () => setState(() {
           for (final p in _pops) {
             p.up = true;
@@ -365,6 +361,20 @@ class _MonsterOverlayState extends State<MonsterOverlay> {
           _pops.clear();
           _squish = false;
         }));
+    final gain = await runGameAction(context, (r) => r.pet(m));
+    if (!mounted) return;
+    setState(() => _rubProg = 0); // 실패해도 게이지를 비워서, 다시 문질러야 다시 보낸다
+    _petting = false;
+    if (gain == null) return;
+    setState(() {
+      _line = _randomLine();
+      _stamp = gain > 0 ? '♥ +$gain' : '♥ 최대';
+      _stampSeq++;
+    });
+    final seq = _stampSeq;
+    _later(1700, () {
+      if (_stampSeq == seq) setState(() => _stamp = null);
+    });
     if (tierOf(m.affection) != before) {
       _toastTierUp(before);
     } else if (gain > 0) {
@@ -383,10 +393,11 @@ class _MonsterOverlayState extends State<MonsterOverlay> {
       return;
     }
     final before = m.level;
+    _hop(1); // 몸짓은 바로
+    _showEmote('note');
     final ups = await runGameAction(context, (r) => r.feed(m, item));
     if (ups == null || ups < 0 || !mounted) return;
     setState(() => _line = '냠냠! 맛있다!');
-    _hop(1);
     _showEmote('heart');
     _floatText('+${item.exp} EXP', AppColors.expBlue);
     final evolved = (before < Economy.firstEvolutionLevel && m.level >= Economy.firstEvolutionLevel) ||
@@ -404,11 +415,12 @@ class _MonsterOverlayState extends State<MonsterOverlay> {
   Future<void> _feedSnack(ShopItem item) async {
     final tierBefore = tierOf(m.affection);
     final affBefore = m.affection;
+    _hop(1); // 몸짓은 바로
+    _showEmote('note');
     final ok = await runGameAction(context, (r) => r.feed(m, item));
     if (ok == null || ok < 0 || !mounted) return;
     final gain = m.affection - affBefore;
     setState(() => _line = '냠냠! 쿠키 맛있다!');
-    _hop(1);
     _showEmote('heart');
     if (gain > 0) {
       _floatText('호감도 +$gain', AppColors.tierHigh);
@@ -1096,7 +1108,12 @@ class _MonsterOverlayState extends State<MonsterOverlay> {
       data: it,
       onDragStarted: () => setState(() => _dragging = true),
       onDragEnd: (_) => setState(() => _dragging = false),
-      feedback: Transform.rotate(angle: -0.2, child: PixelImage(it.asset, height: 48)),
+      // 끄는 그림은 손가락 위에. 기본값은 칸에서 잡은 자리만큼 떨어져 그려져서, 칸 왼쪽의 아이콘을 정확히 잡아야만 맞았다.
+      dragAnchorStrategy: pointerDragAnchorStrategy,
+      feedback: FractionalTranslation(
+        translation: const Offset(-0.5, -0.5),
+        child: Transform.rotate(angle: -0.2, child: PixelImage(it.asset, height: 48)),
+      ),
       childWhenDragging: Opacity(opacity: 0.5, child: tile(lifted: true)),
       child: tile0,
     );

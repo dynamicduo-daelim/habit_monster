@@ -13,7 +13,7 @@ class CheckinInterpreterTest {
 
 	@Test
 	void 말에_양이_있는지() {
-		for (String yes : List.of("30분", "한 시간 했어", "한시간반 했지", "반시간 했어", "삼십 분", "두 잔 마셨어", "1.5시간",
+		for (String yes : List.of("30분", "한 시간 했어", "한시간반 했지", "반시간 했어", "삼십 분", "두 잔 마셨어", "두컵 마셨어", "1.5시간",
 				"다 했어", "목표만큼 했어", "꽉 채웠어")) {
 			assertThat(CheckinInterpreter.saidAmount(yes)).as(yes).isTrue();
 		}

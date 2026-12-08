@@ -21,12 +21,24 @@ enum StudySound {
 /// 뽀모도로 단계.
 enum StudyPhase { focus, rest }
 
+/// 서버의 습관 타이머 (API 명세 9장). 서버 모드 저장소가 구현한다.
+abstract class TimerRemote {
+  /// 시작하고 서버 타이머 번호를 돌려준다.
+  Future<int> startTimer(String habitId);
+  Future<void> pauseTimer(int id);
+  Future<void> resumeTimer(int id);
+
+  /// [focusMinutes] = 쉬는 시간을 뺀 분 (서버는 자기가 잰 분보다 크게는 적지 않는다).
+  Future<void> stopTimer(int id, int focusMinutes);
+}
+
 /// 공부 타이머 (기획 2026-10-29-AI-챗봇-체크인 3-5, 결정 D-57 · D-58 · D-59). 챗봇 탭 옆 칸에서 쓴다.
 ///
 /// **뽀모도로**: 집중 [focusMinutes]분 → 쉬는 시간 [breakMinutes]분을 반복한다 ([free]면 시간 제한 없이).
 /// 단계는 따로 저장하지 않고 "시작한 뒤 흐른 시간(일시정지 뺌)"에서 계산한다 — 앱을 닫았다 열어도 그대로 이어진다.
 /// 끝내면 **집중한 분만** 그날 그 공부 습관에 쌓이고(쉬는 시간은 빼고), 집중을 한 번 마칠 때마다 토마토가 하나 쌓인다.
-/// 한 번에 최대 [maxMinutes]분 (켜 두고 자는 것을 막는다). 기기에만 저장한다 — 서버 기록은 DB 제안 3번 합의 뒤.
+/// 한 번에 최대 [maxMinutes]분 (켜 두고 자는 것을 막는다). 화면의 시간은 기기에서 재고, [remote]가 있으면 시작 · 일시정지 · 이어서 · 끝내기를
+/// 서버에도 알린다 (퀘스트 "타이머 한 번 쓰기" · 체크인 타이머 확인). 서버가 실패해도 기기 타이머는 그대로 돈다.
 class StudyTimer extends ChangeNotifier {
   StudyTimer({StudyTimerStore? store, DateTime Function()? clock})
       : store = store ?? MemoryStudyTimerStore(),
@@ -38,6 +50,28 @@ class StudyTimer extends ChangeNotifier {
   final StudyTimerStore store;
   final DateTime Function() _clock;
 
+  // ---------- 서버에 알리기 ----------
+  TimerRemote? remote;
+  void Function()? onRemoteFail;
+
+  /// 서버가 준 타이머 번호 (앱을 껐다 켜도 끝낼 수 있게 저장한다).
+  int? serverTimerId;
+
+  /// 보낸 요청의 줄 — 앞 요청이 끝난 뒤 다음 것을 보낸다 (시작 응답 전에 끝내도 순서가 지켜진다).
+  Future<void> synced = Future<void>.value();
+
+  void _send(Future<void> Function(TimerRemote r) op) {
+    final r = remote;
+    if (r == null) return;
+    synced = synced.then((_) => op(r)).catchError((Object _) => onRemoteFail?.call());
+  }
+
+  /// 서버에 만든 타이머가 있을 때만.
+  void _sendFor(Future<void> Function(TimerRemote r, int id) op) => _send((r) async {
+        final id = serverTimerId;
+        if (id != null) await op(r, id);
+      });
+
   // ---------- 설정 (톱니바퀴) ----------
   int focusMinutes = 25;
   int breakMinutes = 5;
@@ -48,6 +82,9 @@ class StudyTimer extends ChangeNotifier {
 
   /// 같이 공부하는 몬스터 uid (최대 [maxFriends]). 비어 있으면 화면이 대화 상대를 쓴다.
   List<String> friends = [];
+
+  /// 목록에서 마지막에 고른 습관 (다음에 열면 그것부터).
+  String? pickedHabitId;
 
   // ---------- 재는 중 ----------
   /// 재고 있는 습관 (없으면 쉬는 중).
@@ -133,6 +170,8 @@ class StudyTimer extends ChangeNotifier {
       if (raw == null) return;
       final j = jsonDecode(raw) as Map<String, dynamic>;
       habitId = j['habitId'] as String?;
+      pickedHabitId = j['pickedHabitId'] as String?;
+      serverTimerId = j['serverTimerId'] as int?;
       startedAt = j['startedAt'] == null ? null : DateTime.parse(j['startedAt'] as String);
       pausedAt = j['pausedAt'] == null ? null : DateTime.parse(j['pausedAt'] as String);
       paused = Duration(seconds: j['pausedSeconds'] as int? ?? 0);
@@ -195,6 +234,11 @@ class StudyTimer extends ChangeNotifier {
     _changed();
   }
 
+  void pickHabit(String id) {
+    pickedHabitId = id;
+    _changed();
+  }
+
   // ---------- 재기 ----------
   void start(String habitId) {
     if (!idle) return;
@@ -203,12 +247,18 @@ class StudyTimer extends ChangeNotifier {
     pausedAt = null;
     paused = Duration.zero;
     _changed();
+    _send((r) async {
+      serverTimerId = null;
+      serverTimerId = await r.startTimer(habitId);
+      _save();
+    });
   }
 
   void pause() {
     if (!running) return;
     pausedAt = _clock();
     _changed();
+    _sendFor((r, id) => r.pauseTimer(id));
   }
 
   void resume() {
@@ -217,6 +267,7 @@ class StudyTimer extends ChangeNotifier {
     paused += _clock().difference(p);
     pausedAt = null;
     _changed();
+    _sendFor((r, id) => r.resumeTimer(id));
   }
 
   /// 끝내기: 집중한 분을 쌓는다 (1분 미만은 버림). 자정을 넘겼으면 00시를 기준으로 날짜를 나눈다.
@@ -244,11 +295,20 @@ class StudyTimer extends ChangeNotifier {
     pausedAt = null;
     paused = Duration.zero;
     _changed();
+    _sendFor((r, id) async {
+      serverTimerId = null;
+      _save();
+      await r.stopTimer(id, total);
+    });
     return total;
   }
 
   void _changed() {
     notifyListeners();
+    _save();
+  }
+
+  void _save() {
     // 오늘 · 어제 기록만 남긴다 (체크인은 그날만 쓰니까)
     final keep = {dayKey(_clock()), dayKey(_clock().subtract(const Duration(days: 1)))};
     minutes.removeWhere((k, _) => !keep.contains(k));
@@ -256,6 +316,8 @@ class StudyTimer extends ChangeNotifier {
     store
         .write(jsonEncode({
           'habitId': habitId,
+          'pickedHabitId': pickedHabitId,
+          'serverTimerId': serverTimerId,
           'startedAt': startedAt?.toIso8601String(),
           'pausedAt': pausedAt?.toIso8601String(),
           'pausedSeconds': paused.inSeconds,

@@ -100,6 +100,7 @@ class LocalGameRepository implements GameRepository {
     required List<(String, String)> history,
     required Map<String, double> draft,
     String? askingHabitId,
+    Set<String> askedAgainHabitIds = const {},
   }) async =>
       null;
 

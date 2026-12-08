@@ -5,7 +5,9 @@ import 'package:flutter/material.dart';
 
 import '../../core/audio/bgm.dart';
 import '../../core/constants/app_assets.dart';
+import '../../core/auth/auth_service.dart';
 import '../../core/constants/economy.dart';
+import '../../core/state/chat_history.dart';
 import '../../core/state/game_repository.dart';
 import '../../core/state/game_state.dart';
 import '../../core/state/study_timer.dart';
@@ -80,18 +82,29 @@ class _ChatScreenState extends State<ChatScreen> {
   /// 대화 상대 고르기 창 (채팅방 위 프로필을 누르면, 11-12).
   bool _picking = false;
 
-  /// 메시지마다 처음 화면에 나온 시각 (메신저처럼 말풍선 옆에 시간을 붙인다). 모델은 건드리지 않는다.
-  final _times = Expando<DateTime>();
+  ValueNotifier<int>? _timerRequests;
+
+  void _showTimer() {
+    if (mounted) setState(() => _pane = 1);
+  }
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
     if (_c != null) return;
+    _timerRequests = MainShell.maybeOf(context)?.timerRequests?..addListener(_showTimer);
     final s = GameScope.read(context);
     final repo = GameRepositoryScope.of(context);
     _timer = StudyTimerScope.maybeOf(context) ?? (_ownTimer ??= StudyTimer());
+    if (repo case final TimerRemote remote) _timer.remote = remote;
+    final shell = MainShell.maybeOf(context);
+    _timer.onRemoteFail = () => shell?.toast('서버에 연결하지 못해 타이머가 퀘스트에 반영 안 될 수 있어요');
+    final store = ChatHistoryScope.maybeRead(context);
+    final userId = AuthScope.maybeRead(context)?.session?.userId;
+    final history = store == null || userId == null ? null : ChatHistory(store, userId);
     _c = (widget.controllerBuilder ??
-        (st) => ChatController(state: st, repository: repo, timerMinutes: (id) => _timer.todayMinutes(id)))(s)
+        (st) => ChatController(
+            state: st, repository: repo, history: history, timerMinutes: (id) => _timer.todayMinutes(id)))(s)
       ..addListener(_onChange);
     _partnerUid = s.chatPartnerUid;
     _habitSig = _sigOf(s);
@@ -131,6 +144,7 @@ class _ChatScreenState extends State<ChatScreen> {
 
   @override
   void dispose() {
+    _timerRequests?.removeListener(_showTimer);
     _ticker?.cancel();
     _previewTimer?.cancel();
     _c?.removeListener(_onChange);
@@ -216,7 +230,7 @@ class _ChatScreenState extends State<ChatScreen> {
                   timer: _timer,
                   onSaved: (m) {
                     if (m > 0) {
-                      MainShell.maybeOf(context)?.toast('공부 $m분을 기록했어요');
+                      MainShell.maybeOf(context)?.toast('$m분을 기록했어요');
                       GameScope.read(context).noteTimerUsed(); // 시연 퀘스트 "타이머 한 번 쓰기" (서버는 타이머 기록으로 셈)
                     }
                   },
@@ -398,7 +412,7 @@ class _ChatScreenState extends State<ChatScreen> {
     final size = compact ? 36.0 : 44.0;
     return Semantics(
       button: true,
-      label: _timer.running ? '공부 타이머 (재는 중)' : '공부 타이머',
+      label: _timer.running ? '집중 타이머 (재는 중)' : '집중 타이머',
       excludeSemantics: true,
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
@@ -439,32 +453,40 @@ class _ChatScreenState extends State<ChatScreen> {
 
   Widget _messages(ChatController c) {
     final p = c.partner;
-    final sp = p == null ? null : Catalog.speciesById(p.speciesId);
-    final avatar = sp == null ? AppAssets.seongsilBall : sp.assetAt(p!.level);
-    final name = sp?.name ?? '';
-    final msgs = c.messages;
-    final now = DateTime.now();
-    for (final m in msgs) {
-      _times[m] ??= now;
+    final msgs = [...c.past, ...c.messages];
+    // 말풍선의 몬스터: 그때 말한 몬스터, 모르면 지금 대화 상대
+    (String, String) speaker(ChatMessage? m) {
+      final id = m?.speciesId ?? p?.speciesId;
+      if (id == null) return (AppAssets.seongsilBall, '');
+      final sp = Catalog.speciesById(id);
+      return (sp.assetAt(m?.level ?? p?.level ?? 1), sp.name);
     }
-    // 메신저처럼: 같은 쪽이 이어서 말하면 프로필 · 이름은 첫 말풍선에만, 시간은 마지막 말풍선에만.
+
+    bool sameDay(DateTime a, DateTime b) => DateUtils.isSameDay(a, b);
+    // 두 말풍선이 이어지는 말인지: 같은 날 · 같은 쪽 · 같은 몬스터
+    bool joined(ChatMessage a, ChatMessage b) =>
+        a.fromBot == b.fromBot && a.speciesId == b.speciesId && sameDay(a.at, b.at);
+    // 메신저처럼: 이어서 말하면 프로필 · 이름은 첫 말풍선에만, 시간은 마지막 말풍선에만. 날이 바뀌면 날짜 줄.
     final items = <Widget>[
-      _DayDivider(date: msgs.isEmpty ? now : _times[msgs.first]!),
-      for (var i = 0; i < msgs.length; i++)
+      if (msgs.isEmpty) _DayDivider(date: DateTime.now()),
+      for (var i = 0; i < msgs.length; i++) ...[
+        if (i == 0 || !sameDay(msgs[i - 1].at, msgs[i].at))
+          Padding(padding: EdgeInsets.only(top: i == 0 ? 0 : 16), child: _DayDivider(date: msgs[i].at)),
         Padding(
-          padding: EdgeInsets.only(top: i > 0 && msgs[i - 1].fromBot == msgs[i].fromBot ? 4 : 12),
+          padding: EdgeInsets.only(top: i > 0 && joined(msgs[i - 1], msgs[i]) ? 4 : 12),
           child: _Bubble(
             message: msgs[i],
-            avatar: avatar,
-            name: name,
-            showProfile: msgs[i].fromBot && (i == 0 || !msgs[i - 1].fromBot),
-            time: i == msgs.length - 1 || msgs[i + 1].fromBot != msgs[i].fromBot ? _times[msgs[i]] : null,
+            avatar: speaker(msgs[i]).$1,
+            name: speaker(msgs[i]).$2,
+            showProfile: msgs[i].fromBot && (i == 0 || !joined(msgs[i - 1], msgs[i])),
+            time: i == msgs.length - 1 || !joined(msgs[i], msgs[i + 1]) ? msgs[i].at : null,
           ),
         ),
+      ],
       if (c.busy)
         Padding(
           padding: const EdgeInsets.only(top: 12),
-          child: _TypingBubble(avatar: avatar, showProfile: msgs.isEmpty || !msgs.last.fromBot),
+          child: _TypingBubble(avatar: speaker(null).$1, showProfile: msgs.isEmpty || !msgs.last.fromBot),
         ),
     ];
     // reverse: 최신 메시지가 항상 아래에 붙어 있다 (메시지 높이가 달라도 스크롤 위치를 계산할 필요 없음).
@@ -555,14 +577,14 @@ class _ChatScreenState extends State<ChatScreen> {
       child: ListView(
         scrollDirection: Axis.horizontal,
         children: [
-          for (final r in replies) ...[
+          for (final r in [if (c.rechecking) '다시 체크 그만하기', ...replies]) ...[
             Semantics(
               button: true,
               label: '$r 보내기',
               excludeSemantics: true,
               child: GestureDetector(
                 behavior: HitTestBehavior.opaque,
-                onTap: c.busy ? null : () => c.sendText(r == '목표보다 더 했어' && h != null && m != null ? '${n(h.target * 1.5)}${m.unit} 했어' : r),
+                onTap: c.busy ? null : () => r == '목표보다 더 했어' ? c.sendMore() : c.sendText(r),
                 child: Container(
                   padding: const EdgeInsets.symmetric(horizontal: 12),
                   alignment: Alignment.center,
