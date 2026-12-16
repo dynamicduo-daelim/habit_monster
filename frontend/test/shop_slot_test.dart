@@ -6,11 +6,12 @@ import 'package:habit_monster/data/catalog.dart';
 import 'package:habit_monster/data/models.dart';
 import 'package:habit_monster/features/dex/dex_screen.dart';
 import 'package:habit_monster/features/shell/main_shell.dart';
+import 'game_harness.dart';
 
 void main() {
   group('여러 개 사기', () {
     test('합계만큼 골드가 빠지고 개수만큼 들어온다', () {
-      final s = GameState.sample();
+      final s = GameState.sample(gold: 1240, balls: 1);
       expect(s.buy(Catalog.items.first, count: 5), isTrue); // 하급 20G × 5
       expect(s.gold, 1140);
       expect(s.inventory['s'], 8);
@@ -20,19 +21,21 @@ void main() {
   });
 
   group('카테고리 슬롯', () {
-    test('도감 5마리부터 슬롯 +1, 고른 길은 탐색 풀에 들어간다', () {
-      final s = GameState.sample(); // 3마리 발견, 길 3개
+    test('도감 5마리부터 슬롯 +1, 새 길을 열 수 있다', () {
+      final s = GameState.sample(gold: 1240, balls: 1); // 3마리 발견, 길 3개
       expect(s.categorySlotCount, 3);
       expect(s.canOpenCategory, isFalse);
       expect(s.openCategory('sl'), isFalse);
       s.monsters.addAll([
-        OwnedMonster(uid: 'x1', speciesId: 'chick'),
-        OwnedMonster(uid: 'x2', speciesId: 'moon'),
+        OwnedMonster(uid: 'x1', speciesId: 'chicken'),
+        OwnedMonster(uid: 'x2', speciesId: 'squirrel'),
       ]);
-      expect(s.discoveredCount, 5);
+      s.discoveredSpecies.addAll(['chicken', 'squirrel']); // 잡으면 도감 · 가진 종에 기록됨 (throwBall이 하는 일)
+      s.caughtSpecies.addAll(['chicken', 'squirrel']);
+      expect(s.caughtCount, 5);
       expect(s.categorySlotCount, 4);
       expect(s.openCategory('sl'), isTrue);
-      expect(s.encounterPool.any((sp) => sp.id == 'moon'), isTrue);
+      expect(s.pickedCategories, contains('sl'));
       expect(s.canOpenCategory, isFalse);
     });
   });
@@ -41,8 +44,8 @@ void main() {
     tester.view.physicalSize = const Size(390, 844);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
-    final s = GameState.sample();
-    await tester.pumpWidget(GameScope(notifier: s, child: const MaterialApp(home: MainShell())));
+    final s = GameState.sample(gold: 1240, balls: 1);
+    await tester.pumpWidget(withGame(s, const MaterialApp(home: MainShell(initialTab: MainShell.homeTab))));
     await tester.tap(find.bySemanticsLabel('상점'));
     await tester.pump();
     await tester.tap(find.text('90G')); // 중급
@@ -58,7 +61,7 @@ void main() {
     await tester.tap(find.text('몬스터에게 주기'));
     await tester.pump();
     expect(find.text('방금 산 거 나 주는 거야?'), findsOneWidget);
-    expect(find.text('어떤 간식을 줄까? (경험치 물약)'), findsOneWidget);
+    expect(find.text('간식 주기'), findsOneWidget);
     await tester.pump(const Duration(seconds: 7));
   });
 
@@ -66,8 +69,8 @@ void main() {
     tester.view.physicalSize = const Size(390, 844);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
-    final s = GameState.sample()..gold = 500;
-    await tester.pumpWidget(GameScope(notifier: s, child: const MaterialApp(home: MainShell())));
+    final s = GameState.sample(gold: 1240, balls: 1)..gold = 500;
+    await tester.pumpWidget(withGame(s, const MaterialApp(home: MainShell(initialTab: MainShell.homeTab))));
     await tester.tap(find.bySemanticsLabel('상점'));
     await tester.pump();
     await tester.tap(find.text('400G'));
@@ -89,13 +92,15 @@ void main() {
     tester.view.physicalSize = const Size(390, 1600);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
-    final s = GameState.sample();
-    s.monsters.addAll([OwnedMonster(uid: 'x1', speciesId: 'chick'), OwnedMonster(uid: 'x2', speciesId: 'moon')]);
-    await tester.pumpWidget(GameScope(notifier: s, child: const MaterialApp(home: MainShell())));
+    final s = GameState.sample(gold: 1240, balls: 1);
+    s.monsters.addAll([OwnedMonster(uid: 'x1', speciesId: 'chicken'), OwnedMonster(uid: 'x2', speciesId: 'squirrel')]);
+    s.discoveredSpecies.addAll(['chicken', 'squirrel']);
+    s.caughtSpecies.addAll(['chicken', 'squirrel']);
+    await tester.pumpWidget(withGame(s, const MaterialApp(home: MainShell(initialTab: MainShell.homeTab))));
     await tester.tap(find.text('도감'));
     await tester.pump();
     expect(find.text('카테고리 슬롯 3/4'), findsOneWidget);
-    expect(find.text('도감 5/10 발견하면 +1'), findsOneWidget);
+    expect(find.text('몬스터 5/10마리 모으면 +1'), findsOneWidget);
     await tester.tap(find.text('새 카테고리 열기! ▶'));
     await tester.pump();
     expect(find.text('새로운 길이 열렸다!'), findsOneWidget);

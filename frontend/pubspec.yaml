@@ -7,8 +7,13 @@ environment:
   sdk: '>=3.3.0 <4.0.0'
 
 dependencies:
+  audioplayers: ^6.8.1
   flutter:
     sdk: flutter
+  flutter_secure_storage: ^11.2.0
+  google_sign_in: ^7.2.0
+  http: ^1.6.0
+  kakao_flutter_sdk_user: ^2.0.1
 
 dev_dependencies:
   flutter_test:
@@ -23,10 +28,17 @@ flutter:
     - assets/images/characters/
     - assets/images/items/
     - assets/images/backgrounds/
+    - assets/images/brand/
+    - assets/audio/bgm/
 
   fonts:
     - family: Galmuri11
       fonts:
         - asset: assets/fonts/Galmuri11.ttf
         - asset: assets/fonts/Galmuri11-Bold.ttf
+          weight: 700
+    - family: Pretendard
+      fonts:
+        - asset: assets/fonts/Pretendard-Regular.otf
+        - asset: assets/fonts/Pretendard-Bold.otf
           weight: 700

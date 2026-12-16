@@ -8,24 +8,40 @@ import '../../core/widgets/pixel_widgets.dart';
 import '../../data/catalog.dart';
 import '../../data/models.dart';
 import '../../data/pixel_icons.dart';
+import '../shell/game_action.dart';
 import '../shell/main_shell.dart';
 import 'home_parts.dart';
+import '../../core/theme/app_theme.dart';
 
 /// 내 가방: [아이템] 칸 + 선택한 아이템 정보, [몬스터] 필드 ↔ 가방 옮기기.
 class BagOverlay extends StatefulWidget {
-  const BagOverlay({super.key, required this.onClose, required this.onUse, required this.onMonstersChanged});
+  const BagOverlay({
+    super.key,
+    required this.onClose,
+    required this.onUse,
+    required this.onMonstersChanged,
+    this.onShop,
+    this.initialTab = 0,
+  });
   final VoidCallback onClose;
+
+
+  /// 처음 보일 탭 (0 아이템, 1 몬스터). 퀘스트는 필드 바텀시트로 옮김 (12-07).
+  final int initialTab;
 
   /// "사용하러 가기" (아이템 id: 's' · 'm' · 'l' · 'ball').
   final ValueChanged<String> onUse;
   final VoidCallback onMonstersChanged;
+
+  /// 가진 게 없는 아이템의 "구매하기" (상점으로).
+  final VoidCallback? onShop;
 
   @override
   State<BagOverlay> createState() => _BagOverlayState();
 }
 
 class _BagOverlayState extends State<BagOverlay> {
-  int _tab = 0; // 0 아이템, 1 몬스터
+  late int _tab = widget.initialTab; // 0 아이템, 1 몬스터
   String? _sel;
 
   @override
@@ -53,7 +69,7 @@ class _BagOverlayState extends State<BagOverlay> {
                     const SizedBox(width: 10),
                     const Expanded(
                       child: Text('내 가방',
-                          style: TextStyle(
+                          style: TextStyle(fontFamily: AppTheme.pixelFont, 
                             fontSize: 17,
                             fontWeight: FontWeight.w700,
                             color: AppColors.paper,
@@ -108,13 +124,36 @@ class _BagOverlayState extends State<BagOverlay> {
 
   static const double _tabHeight = 40;
 
-  Widget _tabButton(int i, String label) {
+  Widget _tabButton(int i, String label, {bool dot = false}) {
     final on = _tab == i;
     return GestureDetector(
-      onTap: () => setState(() => _tab = i),
-      child: Container(
+      onTap: () {
+        setState(() => _tab = i);
+      },
+      child: Stack(
+        clipBehavior: Clip.none,
+        children: [
+          _tabBody(i, label, on),
+          // 안 본 깜짝 퀘스트가 있으면 빨간 점 (색은 !와 같은 red 하나만)
+          if (dot && !on)
+            Positioned(
+              right: 4,
+              top: 4,
+              child: Container(
+                width: 9,
+                height: 9,
+                decoration: const BoxDecoration(color: AppColors.red, shape: BoxShape.circle),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _tabBody(int i, String label, bool on) {
+    return Container(
         height: _tabHeight,
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+        padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 8),
         alignment: Alignment.center,
         // 선택된 탭은 아래 테두리를 패널 색으로 덮어 이어 보이게 한다.
         foregroundDecoration: on
@@ -125,14 +164,13 @@ class _BagOverlayState extends State<BagOverlay> {
           border: Border.all(color: AppColors.inkBrown, width: 3),
         ),
         child: Text(label, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: AppColors.brownText)),
-      ),
     );
   }
 
   // ---------- 아이템 ----------
   List<Widget> _items(GameState s) {
     final slots = [
-      for (final it in Catalog.items) (it, '${it.short} 물약', s.inventory[it.id] ?? 0),
+      for (final it in Catalog.feedItems) (it, it.isSnack ? it.short : '${it.short} 물약', s.inventory[it.id] ?? 0),
       (Catalog.seongsilBall, Catalog.seongsilBall.short, s.balls),
     ];
     final sel = slots.where((x) => x.$1.id == _sel).firstOrNull;
@@ -145,7 +183,8 @@ class _BagOverlayState extends State<BagOverlay> {
           selected: _sel == it.id,
           onTap: () => setState(() => _sel = it.id),
         ),
-      for (var i = 0; i < 4; i++)
+      // 빈 칸: 4칸씩 줄을 맞추고 최소 2줄 (아이템이 늘면 함께 늘어난다)
+      for (var i = 0; i < _emptySlots(slots.length); i++)
         const CustomPaint(
           foregroundPainter: DashedBorderPainter(color: AppColors.brownShadow, width: 3),
           child: ColoredBox(color: AppColors.slotEmpty),
@@ -172,8 +211,13 @@ class _BagOverlayState extends State<BagOverlay> {
               style: TextStyle(fontSize: 10, height: 1.8, color: AppColors.footnoteBrown)),
         )
       else
-        _SelectedItem(item: sel.$1, count: sel.$3, onUse: () => widget.onUse(sel.$1.id)),
+        _SelectedItem(item: sel.$1, count: sel.$3, onUse: () => widget.onUse(sel.$1.id), onShop: widget.onShop),
     ];
+  }
+
+  static int _emptySlots(int n) {
+    final total = ((n + 3) ~/ 4) * 4;
+    return (total < 8 ? 8 : total) - n;
   }
 
   // ---------- 몬스터 ----------
@@ -195,7 +239,7 @@ class _BagOverlayState extends State<BagOverlay> {
 
   static const _headStyle = TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700, color: AppColors.woodDeep);
 
-  void _move(GameState s, OwnedMonster m) {
+  Future<void> _move(GameState s, OwnedMonster m) async {
     final shell = MainShell.of(context);
     final toField = !m.inField;
     if (toField && s.fieldMonsters.length >= Economy.fieldCapacity) {
@@ -206,7 +250,8 @@ class _BagOverlayState extends State<BagOverlay> {
       shell.toast('필드에 1마리는 남겨둬요');
       return;
     }
-    s.moveMonster(m, toField: toField);
+    final ok = await runGameAction(context, (r) => r.moveMonster(m, toField: toField));
+    if (ok != true || !mounted) return;
     widget.onMonstersChanged();
     shell.toast(toField ? '필드로 꺼냈어요' : '가방에 넣었어요');
   }
@@ -281,7 +326,8 @@ class _ItemSlot extends StatelessWidget {
 }
 
 class _SelectedItem extends StatelessWidget {
-  const _SelectedItem({required this.item, required this.count, required this.onUse});
+  const _SelectedItem({required this.item, required this.count, required this.onUse, this.onShop});
+  final VoidCallback? onShop;
   final ShopItem item;
   final int count;
   final VoidCallback onUse;
@@ -291,7 +337,9 @@ class _SelectedItem extends StatelessWidget {
     final isBall = item.id == Catalog.seongsilBall.id;
     final desc = isBall
         ? '챗봇 탐색에서 만난 몬스터에게 던져서 잡아요 · 1번에 1개'
-        : '몬스터에게 먹이면 +${item.exp} EXP';
+        : item.isSnack
+            ? '몬스터마다 하루 첫 쿠키에 호감도 +${item.affection} · 그 뒤로는 먹기만 해요'
+            : '몬스터에게 먹이면 +${item.exp} EXP';
     return Container(
       padding: const EdgeInsets.all(10),
       decoration: BoxDecoration(
@@ -335,8 +383,8 @@ class _SelectedItem extends StatelessWidget {
           SizedBox(
             width: 112,
             child: PixelButton(
-              label: '사용하러 가기 ▶',
-              onPressed: count > 0 ? onUse : null,
+              label: count > 0 ? '사용하러 가기 ▶' : '구매하기 ▶',
+              onPressed: count > 0 ? onUse : onShop,
               height: 44,
               depth: 4,
               fontSize: 11.5,
@@ -379,7 +427,7 @@ class _MonsterCard extends StatelessWidget {
             decoration: BoxDecoration(border: Border.all(color: AppColors.inkBrown, width: 3)),
             child: CustomPaint(
               painter: const CheckerPainter(AppColors.grassCardDark, AppColors.grassCard),
-              child: Padding(padding: const EdgeInsets.all(3), child: PixelImage(sp.asset)),
+              child: Padding(padding: const EdgeInsets.all(3), child: PixelImage(sp.assetAt(m.level))),
             ),
           ),
           const SizedBox(width: 10),
