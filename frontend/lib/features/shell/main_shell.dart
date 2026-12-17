@@ -492,10 +492,17 @@ class _TopBar extends StatelessWidget {
                         overflow: TextOverflow.ellipsis,
                         style: const TextStyle(fontSize: 11, color: AppColors.textMuted)),
                     const SizedBox(height: 2),
-                    Text('${now.month}월 ${now.day}일',
-                        style: const TextStyle(fontFamily: AppTheme.pixelFont, fontSize: 21, fontWeight: FontWeight.w700, shadows: [
-                          Shadow(color: AppColors.ink, offset: Offset(0, 2)),
-                        ])),
+                    // 좁은 폰(360dp)에서 "일"이 다음 줄로 밀려 말풍선과 겹쳤다 → 한 줄 고정, 모자라면 글자만 줄인다 (12-17).
+                    FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: Alignment.centerLeft,
+                      child: Text('${now.month}월 ${now.day}일',
+                          maxLines: 1,
+                          softWrap: false,
+                          style: const TextStyle(fontFamily: AppTheme.pixelFont, fontSize: 21, fontWeight: FontWeight.w700, shadows: [
+                            Shadow(color: AppColors.ink, offset: Offset(0, 2)),
+                          ])),
+                    ),
                   ],
                 );
     return Container(
@@ -525,6 +532,7 @@ class _TopBar extends StatelessWidget {
                       )
                     : date,
               ),
+              const SizedBox(width: 8), // 날짜 칩과 골드 칩이 맞닿아 보였다 (12-17)
               Row(
                 key: walletKey,
                 mainAxisSize: MainAxisSize.min,
