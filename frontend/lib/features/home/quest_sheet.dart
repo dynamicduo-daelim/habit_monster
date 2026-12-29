@@ -11,13 +11,16 @@ import 'quest_tab.dart';
 /// 접힌 채로 필드 아래에 손잡이 · "퀘스트" 한 줄이 보이고, 누르거나 위로 밀면 펼쳐져 [QuestTab]이 나온다.
 /// 펼칠 때마다 다시 조회한다 (완료 알림이 서버 응답에 없어서). 안 본 깜짝 퀘스트가 있으면 빨간 점.
 class QuestSheet extends StatefulWidget {
-  const QuestSheet({super.key, required this.openHeight, required this.onGo});
+  const QuestSheet({super.key, required this.openHeight, required this.onGo, this.onOpenChanged});
 
   /// 펼쳤을 때 높이.
   final double openHeight;
 
   /// 퀘스트 "가기 ▶" (시트는 스스로 접힌다).
   final ValueChanged<Quest> onGo;
+
+  /// 펼치거나 접혔다 (홈이 뒤로가기로 접을 수 있게, #47).
+  final VoidCallback? onOpenChanged;
 
   /// 접혔을 때 높이 (필드 몬스터가 이 위에서만 돌아다니게 홈이 쓴다).
   static const double closedHeight = 26;
@@ -38,12 +41,15 @@ class QuestSheetState extends State<QuestSheet> {
   bool get isOpen => _open;
 
   void close() {
-    if (_open && mounted) setState(() => _open = false);
+    if (!_open || !mounted) return;
+    setState(() => _open = false);
+    widget.onOpenChanged?.call();
   }
 
   void open() {
     if (_open) return;
     setState(() => _open = true);
+    widget.onOpenChanged?.call();
     _load();
   }
 

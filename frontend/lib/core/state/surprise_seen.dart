@@ -6,6 +6,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 abstract class SurpriseSeenStore {
   Future<String?> read();
   Future<void> write(String value);
+  Future<void> clear();
 }
 
 class MemorySurpriseSeenStore implements SurpriseSeenStore {
@@ -15,6 +16,8 @@ class MemorySurpriseSeenStore implements SurpriseSeenStore {
   Future<String?> read() async => _v;
   @override
   Future<void> write(String value) async => _v = value;
+  @override
+  Future<void> clear() async => _v = null;
 }
 
 /// 기기 저장 (이미 쓰는 flutter_secure_storage — 새 패키지 없음).
@@ -25,6 +28,8 @@ class SecureSurpriseSeenStore implements SurpriseSeenStore {
   Future<String?> read() => _s.read(key: _key);
   @override
   Future<void> write(String value) => _s.write(key: _key, value: value);
+  @override
+  Future<void> clear() => _s.delete(key: _key);
 }
 
 /// 알림 기록 창구. 테스트는 [store]를 [MemorySurpriseSeenStore]로 바꾼다.

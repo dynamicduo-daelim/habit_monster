@@ -21,6 +21,15 @@ class _FakeSocial implements SocialLogin {
 
   @override
   Future<void> signOut(AuthProvider provider) async => signedOut.add(provider);
+
+  final List<AuthProvider> disconnected = [];
+  bool failDisconnect = false;
+
+  @override
+  Future<void> disconnect(AuthProvider provider) async {
+    disconnected.add(provider);
+    if (failDisconnect) throw StateError('SDK 실패');
+  }
 }
 
 /// 로그인 계열 응답 (API 명세 v5): 토큰 + 온보딩 여부만.
@@ -195,5 +204,52 @@ void main() {
     expect(jsonDecode(requests.last.body), {'refreshToken': 'r1'});
     expect(store.value, isNull);
     expect(social.signedOut, [AuthProvider.google]);
+  });
+
+  group('탈퇴', () {
+    Future<(HttpAuthService, AuthSession)> signedIn(Future<http.Response> Function(http.Request r) onDelete) async {
+      final s = service((r) async {
+        if (r.method == 'DELETE') return onDelete(r);
+        if (r.url.path.endsWith('/auth/refresh')) return _json(_tokens('new', 'r2'));
+        if (r.url.path.endsWith('/me')) return _json(_me(provider: 'KAKAO'));
+        return _json(_tokens('a1', 'r1'));
+      });
+      final session = await s.signInWithProvider(AuthProvider.kakao);
+      requests.clear();
+      return (s, session);
+    }
+
+    test('DELETE /me 한 번만 보내고, 저장된 로그인을 지우고 카카오 연결을 끊는다', () async {
+      final (s, session) = await signedIn((r) async => http.Response('', 204));
+      await s.withdraw(session);
+      expect(requests.map((r) => '${r.method} ${r.url.path}'), ['DELETE /api/v1/me']);
+      expect(requests.single.headers['Authorization'], 'Bearer a1');
+      expect(store.value, isNull);
+      expect(s.accessToken, isNull);
+      expect(social.disconnected, [AuthProvider.kakao]);
+    });
+
+    test('서버가 실패하면 저장된 로그인도 소셜 연결도 그대로', () async {
+      final (s, session) = await signedIn((r) async => throw http.ClientException('down'));
+      await expectLater(s.withdraw(session), throwsA(isA<AuthException>().having((e) => e.code, 'code', 'NETWORK')));
+      expect(store.value, 'r1');
+      expect(social.disconnected, isEmpty);
+    });
+
+    test('access가 만료됐으면 재발급하고 다시 보낸다', () async {
+      final (s, session) = await signedIn(
+          (r) async => r.headers['Authorization'] == 'Bearer a1' ? _expired() : http.Response('', 204));
+      await s.withdraw(session);
+      expect(requests.map((r) => '${r.method} ${r.url.path}'),
+          ['DELETE /api/v1/me', 'POST /api/v1/auth/refresh', 'DELETE /api/v1/me']);
+      expect(store.value, isNull);
+    });
+
+    test('소셜 연결 끊기가 실패해도 탈퇴는 끝난 것', () async {
+      social.failDisconnect = true;
+      final (s, session) = await signedIn((r) async => http.Response('', 204));
+      await s.withdraw(session);
+      expect(store.value, isNull);
+    });
   });
 }

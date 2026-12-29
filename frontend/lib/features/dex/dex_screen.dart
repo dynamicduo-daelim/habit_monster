@@ -98,6 +98,13 @@ class _DexScreenState extends State<DexScreen> {
 
   static String _no(int catIdx, int i) => (catIdx * _slotsPerCategory + i + 1).toString().padLeft(3, '0');
 
+  void _setPicking(bool on) {
+    setState(() => _picking = on);
+    MainShell.maybeOf(context)?.setBackHandler(MainShell.dexTab, on ? _closePicker : null); // 뒤로가기로 닫기 (#47)
+  }
+
+  void _closePicker() => _setPicking(false);
+
   @override
   Widget build(BuildContext context) {
     final s = GameScope.of(context);
@@ -123,14 +130,14 @@ class _DexScreenState extends State<DexScreen> {
               onPick: (c) async {
                 final ok = await runGameAction(context, (r) => r.openCategory(c.id));
                 if (ok != true || !context.mounted) return;
+                _closePicker();
                 setState(() {
-                  _picking = false;
                   _cat = c.id;
                   _sel = 0;
                 });
                 MainShell.of(context).toast('${c.name} 길이 열렸어요!');
               },
-              onClose: () => setState(() => _picking = false),
+              onClose: _closePicker,
             ),
           ),
       ],
@@ -279,7 +286,7 @@ class _DexScreenState extends State<DexScreen> {
             const SizedBox(height: 8),
             PixelButton(
               label: '새 카테고리 열기! ▶',
-              onPressed: () => setState(() => _picking = true),
+              onPressed: () => _setPicking(true),
               color: AppColors.yellowButton,
               shadowColor: AppColors.yellowShadow,
               textColor: AppColors.brownText,

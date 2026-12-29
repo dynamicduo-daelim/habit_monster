@@ -134,7 +134,8 @@ class ChatController extends ChangeNotifier {
         m.level = p?.level;
       }
     }
-    if (!_historyReady || !_spoke || messages.length == _savedCount) return;
+    // 화면이 닫힌 뒤 늦게 온 답은 저장하지 않는다 (탈퇴로 지운 대화가 되살아나지 않게)
+    if (_disposed || !_historyReady || !_spoke || messages.length == _savedCount) return;
     _savedCount = messages.length;
     history!.save([...past, ...messages]);
   }

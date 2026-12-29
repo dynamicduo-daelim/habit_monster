@@ -5,6 +5,8 @@ import 'core/audio/bgm.dart';
 import 'core/auth/auth_service.dart';
 import 'core/auth/login_prefs.dart';
 import 'core/state/chat_history.dart';
+import 'core/state/habit_history.dart';
+import 'core/state/surprise_seen.dart';
 import 'core/state/unlocks.dart';
 import 'core/state/game_repository.dart';
 import 'core/state/game_state.dart';
@@ -55,10 +57,13 @@ class _HabitMonsterAppState extends State<HabitMonsterApp> {
   late final AuthController _auth = AuthController(
     widget.authService ?? FakeAuthService(),
     onSignedOut: _resetGame,
+    onWithdrawn: _eraseDevice,
     prefsStore: widget.loginPrefs,
   );
   late final StudyTimer _timer = StudyTimer(store: widget.timerStore);
-  late final Unlocks _unlocks = Unlocks(widget.unlockStore ?? MemoryUnlockStore());
+  late final UnlockStore _unlockStore = widget.unlockStore ?? MemoryUnlockStore();
+  late final Unlocks _unlocks = Unlocks(_unlockStore);
+  final HabitHistoryStore _habitHistory = SecureHabitHistory();
 
   late final ChatHistoryStore _chatStore = widget.chatStore ?? MemoryChatHistoryStore();
 
@@ -66,7 +71,7 @@ class _HabitMonsterAppState extends State<HabitMonsterApp> {
 
   GameRepository _repositoryFor(GameState s) {
     final api = widget.api;
-    return api != null ? HttpGameRepository(s, api) : LocalGameRepository(s);
+    return api != null ? HttpGameRepository(s, api, history: _habitHistory) : LocalGameRepository(s);
   }
 
   @override
@@ -87,6 +92,22 @@ class _HabitMonsterAppState extends State<HabitMonsterApp> {
       _repository = _repositoryFor(_state);
     });
     WidgetsBinding.instance.addPostFrameCallback((_) => old.dispose());
+  }
+
+  /// 탈퇴한 계정이 이 휴대폰에 남긴 기록을 지운다. 하나가 실패해도 나머지는 계속 지운다.
+  /// 대화 · 단계별 열기는 그 계정 것만, 나머지는 계정을 구분하지 않는 기록이라 통째로.
+  Future<void> _eraseDevice(AuthSession s) async {
+    for (final erase in [
+      () => _chatStore.delete(s.userId),
+      () => _unlockStore.write(s.userId, const {}),
+      _habitHistory.clear,
+      SurpriseSeen.store.clear,
+      _timer.reset,
+    ]) {
+      try {
+        await erase();
+      } catch (_) {}
+    }
   }
 
   @override

@@ -31,13 +31,13 @@ class ExploreView extends StatefulWidget {
   final VoidCallback onNeedBall;
 
   @override
-  State<ExploreView> createState() => _ExploreViewState();
+  State<ExploreView> createState() => ExploreViewState();
 
   /// 탐색하는 과정의 길이 (사용자 요청 10-29 — "갑자기 팍 나오지 않게").
   static const Duration searchDuration = Duration(milliseconds: 2000);
 }
 
-class _ExploreViewState extends State<ExploreView> {
+class ExploreViewState extends State<ExploreView> {
   static const _wobbles = 6;
   static const _wobbleMs = 150;
 
@@ -69,8 +69,8 @@ class _ExploreViewState extends State<ExploreView> {
   }
 
   @override
-  void didUpdateWidget(covariant ExploreView old) {
-    super.didUpdateWidget(old);
+  void didUpdateWidget(covariant ExploreView oldWidget) {
+    super.didUpdateWidget(oldWidget);
     if (!identical(_c.encounter, _shownFor)) _reset();
   }
 
@@ -139,6 +139,20 @@ class _ExploreViewState extends State<ExploreView> {
   void _closePopup() {
     setState(() => _phase = _Phase.done);
     _c.confirmCatch();
+  }
+
+  /// 휴대폰 뒤로가기 (#47): 결과 팝업이면 "확인", 볼을 던지는 1초 동안은 결과를 기다리고, 나머지는 ◀(채팅으로).
+  void back() {
+    switch (_phase) {
+      case _Phase.throwing:
+        return;
+      case _Phase.popup:
+        _closePopup();
+      case _Phase.searching:
+      case _Phase.appear:
+      case _Phase.done:
+        _c.leaveExplore();
+    }
   }
 
   @override

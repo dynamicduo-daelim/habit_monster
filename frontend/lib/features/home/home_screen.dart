@@ -544,9 +544,35 @@ class _HomeScreenState extends State<HomeScreen> {
     });
   }
 
+  /// 뒤로가기로 닫을 맨 위 창 하나 (#47). 닫을 게 없으면 null.
+  VoidCallback? get _topLayer {
+    if (_purchase != null) return () => setState(() => _purchase = null);
+    if (_qtyItem != null) return () => setState(() => _qtyItem = null);
+    final overlay = _overlay == HomeOverlayKind.monster
+        ? GameScope.read(context).monsterByUid(_selUid) != null
+        : _overlay != HomeOverlayKind.none;
+    if (overlay) return _close;
+    final sheet = _questSheet.currentState;
+    return sheet != null && sheet.isOpen ? sheet.close : null;
+  }
+
+  void _back() => _topLayer?.call();
+
+  /// 닫을 창이 있는지 셸에 알린다 (그리기가 끝난 뒤).
+  bool _hasLayer = false;
+  void _syncBack() {
+    final has = _topLayer != null;
+    if (has == _hasLayer) return;
+    _hasLayer = has;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) MainShell.maybeOf(context)?.setBackHandler(MainShell.homeTab, has ? _back : null);
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     _syncShopMusic();
+    _syncBack();
     final s = GameScope.of(context);
     final unlocks = UnlocksScope.maybeOf(context); // 단계별 열기 (D-100)
     final mons = s.fieldMonsters;
@@ -737,7 +763,12 @@ class _HomeScreenState extends State<HomeScreen> {
               left: 0,
               right: 0,
               bottom: 0,
-              child: QuestSheet(key: _questSheet, openHeight: box.maxHeight * 0.66, onGo: _goQuest),
+              child: QuestSheet(
+                key: _questSheet,
+                openHeight: box.maxHeight * 0.66,
+                onGo: _goQuest,
+                onOpenChanged: () => setState(() {}),
+              ),
             ),
             if (_overlay == HomeOverlayKind.shop)
               Positioned.fill(

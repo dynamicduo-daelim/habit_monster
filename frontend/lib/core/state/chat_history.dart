@@ -100,6 +100,9 @@ class ChatHistory {
 abstract class ChatHistoryStore {
   Future<String?> read(String userId);
   Future<void> write(String userId, String value);
+
+  /// 탈퇴: 그 계정의 대화만 지운다.
+  Future<void> delete(String userId);
 }
 
 class MemoryChatHistoryStore implements ChatHistoryStore {
@@ -110,6 +113,9 @@ class MemoryChatHistoryStore implements ChatHistoryStore {
 
   @override
   Future<void> write(String userId, String value) async => values[userId] = value;
+
+  @override
+  Future<void> delete(String userId) async => values.remove(userId);
 }
 
 class SecureChatHistoryStore implements ChatHistoryStore {
@@ -120,6 +126,9 @@ class SecureChatHistoryStore implements ChatHistoryStore {
 
   @override
   Future<void> write(String userId, String value) => _storage.write(key: 'chat_history.$userId', value: value);
+
+  @override
+  Future<void> delete(String userId) => _storage.delete(key: 'chat_history.$userId');
 }
 
 class ChatHistoryScope extends InheritedWidget {

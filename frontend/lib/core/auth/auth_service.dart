@@ -76,6 +76,9 @@ abstract class AuthService {
 
   Future<void> signOut(AuthSession session);
 
+  /// 회원 탈퇴 (서버 `DELETE /me`). 서버가 받아들인 뒤에만 돌아오고, 실패하면 [AuthException] — 그때는 아무것도 바뀌지 않는다.
+  Future<void> withdraw(AuthSession session);
+
   /// 이 기기에 저장된 로그인(refresh 토큰)을 지운다 — 자동 로그인을 끈 채 앱을 켰을 때. 서버에는 알리지 않는다.
   Future<void> forgetSavedLogin();
 }
@@ -163,12 +166,31 @@ class FakeAuthService implements AuthService {
   Future<void> signOut(AuthSession session) async {}
 
   @override
+  Future<void> withdraw(AuthSession session) async {
+    await Future<void>.delayed(delay);
+    if (session.provider == AuthProvider.email) {
+      _emailUsers.remove(session.email);
+    } else {
+      _socialOnboarded.remove(session.provider);
+    }
+  }
+
+  @override
   Future<void> forgetSavedLogin() async {}
+}
+
+/// 탈퇴를 누른 결과. 실패(다시 시도할 수 있음)는 [AuthException]으로 온다.
+enum WithdrawResult {
+  /// 서버가 탈퇴를 받아들였다.
+  done,
+
+  /// 로그인이 풀려 탈퇴가 됐는지 알 수 없다 (응답을 못 받고 다시 누른 경우도 여기로 온다).
+  loginLost,
 }
 
 /// 현재 로그인 상태. 화면은 `AuthScope.of(context)`로 쓴다.
 class AuthController extends ChangeNotifier {
-  AuthController(this.service, {this.onSignedOut, LoginPrefsStore? prefsStore})
+  AuthController(this.service, {this.onSignedOut, this.onWithdrawn, LoginPrefsStore? prefsStore})
       : prefsStore = prefsStore ?? MemoryLoginPrefsStore();
 
   final AuthService service;
@@ -179,6 +201,9 @@ class AuthController extends ChangeNotifier {
 
   /// 로그아웃하면 (앱이 게임 상태를 비운다).
   final VoidCallback? onSignedOut;
+
+  /// 탈퇴가 끝나면 (앱이 휴대폰에 남은 그 계정의 기록을 지운다).
+  final Future<void> Function(AuthSession session)? onWithdrawn;
 
   AuthSession? session;
   bool busy = false;
@@ -274,6 +299,39 @@ class AuthController extends ChangeNotifier {
   Future<void> signOut() async {
     final s = session;
     if (s != null) await service.signOut(s);
+    _leave();
+  }
+
+  /// 회원 탈퇴 (기획 2026-12-29-회원-탈퇴). **서버가 받아들인 뒤에만** 휴대폰의 기록을 지운다.
+  /// 실패하면 [AuthException]이 그대로 나가고 로그인 · 기록은 바뀌지 않는다.
+  Future<WithdrawResult> withdraw() async {
+    final s = session;
+    if (s == null) return WithdrawResult.loginLost;
+    try {
+      await service.withdraw(s);
+    } on AuthException catch (e) {
+      if (e.code != 'INVALID_TOKEN') rethrow;
+      // 이미 탈퇴됐는지(앞 응답을 못 받음) 그냥 풀린 건지 알 수 없다 → 로그인만 지우고 기록은 남긴다
+      try {
+        await service.forgetSavedLogin();
+      } catch (_) {}
+      _leave();
+      return WithdrawResult.loginLost;
+    }
+    // 화면을 먼저 닫고 지운다 (열려 있는 화면이 지운 기록을 다시 저장하지 않게)
+    _leave();
+    try {
+      await onWithdrawn?.call(s);
+    } catch (_) {}
+    await _savePrefs(LoginPrefs(
+      savedEmail: prefs.savedEmail == s.email ? null : prefs.savedEmail,
+      rememberEmail: prefs.rememberEmail,
+      autoLogin: prefs.autoLogin,
+    ));
+    return WithdrawResult.done;
+  }
+
+  void _leave() {
     session = null;
     notifyListeners();
     onSignedOut?.call();

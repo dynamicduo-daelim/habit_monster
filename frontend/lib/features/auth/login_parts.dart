@@ -21,8 +21,12 @@ class PixelCheckbox extends StatelessWidget {
     required this.onChanged,
     this.hint,
     this.onLight = false,
+    this.minHeight = 40,
   });
   final String label;
+
+  /// 누르는 칸의 높이.
+  final double minHeight;
 
   /// 크림 카드 위에 놓을 때 (글자를 어둡게).
   final bool onLight;
@@ -43,7 +47,7 @@ class PixelCheckbox extends StatelessWidget {
         behavior: HitTestBehavior.opaque,
         onTap: () => onChanged(!value),
         child: ConstrainedBox(
-          constraints: const BoxConstraints(minHeight: 40),
+          constraints: BoxConstraints(minHeight: minHeight),
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
@@ -62,9 +66,12 @@ class PixelCheckbox extends StatelessWidget {
                     : null,
               ),
               const SizedBox(width: 8),
-              Text(label,
-                  style: TextStyle(
-                      fontSize: 12, fontWeight: FontWeight.w700, color: onLight ? AppColors.brownText : AppColors.text)),
+              Flexible(
+                flex: hint == null ? 1 : 0, // 설명이 없으면 큰 글자에서 줄을 바꾼다
+                child: Text(label,
+                    style: TextStyle(
+                        fontSize: 12, fontWeight: FontWeight.w700, color: onLight ? AppColors.brownText : AppColors.text)),
+              ),
               if (hint != null) ...[
                 const SizedBox(width: 6),
                 Flexible(
