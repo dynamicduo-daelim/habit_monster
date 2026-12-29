@@ -23,6 +23,7 @@ import '../tutorial/tutorial_overlay.dart';
 import '../../core/state/unlocks.dart';
 import '../../core/utils/format.dart';
 import 'game_action.dart';
+import 'withdraw_popup.dart';
 import '../../core/theme/app_theme.dart';
 
 /// 상단 바(날짜 · 탐색 · 골드 · 성실볼) + 본문 + 하단 탭 5개.
@@ -579,7 +580,7 @@ class _TopBar extends StatelessWidget {
   }
 }
 
-/// 상단 바 오른쪽 위 톱니바퀴 → 설정 창 (배경음악 · 계정 · 로그아웃).
+/// 상단 바 오른쪽 위 톱니바퀴 → 설정 창 (배경음악 · 계정 · 로그아웃 · 회원 탈퇴).
 class _SettingsButton extends StatelessWidget {
   const _SettingsButton();
 
@@ -722,6 +723,15 @@ class _SettingsPopup extends StatelessWidget {
                       height: 42,
                       depth: 4,
                       fontSize: 12,
+                    ),
+                    const SizedBox(height: 8),
+                    TextButton(
+                      style: TextButton.styleFrom(minimumSize: const Size.fromHeight(48)),
+                      onPressed: () {
+                        final nav = Navigator.of(context)..pop();
+                        WithdrawPopup.show(nav.context);
+                      },
+                      child: const Text('회원 탈퇴', style: TextStyle(fontSize: 12, color: AppColors.brownMuted)),
                     ),
                   ],
                 ],

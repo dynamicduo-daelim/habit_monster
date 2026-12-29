@@ -33,6 +33,8 @@ class _BrokenStore implements ChatHistoryStore {
   Future<String?> read(String userId) async => throw StateError('못 읽음');
   @override
   Future<void> write(String userId, String value) async => writes++;
+  @override
+  Future<void> delete(String userId) async {}
 }
 
 Future<void> _settle() => Future<void>.delayed(const Duration(milliseconds: 10));

@@ -331,7 +331,10 @@ class PixelToast extends StatelessWidget {
             CustomPaint(size: const Size(18, 18), painter: _CoinPainter()),
             const SizedBox(width: 6),
           ],
-          Text(text, style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: AppColors.butter)),
+          // 긴 안내 · 큰 글자는 줄을 바꾼다
+          Flexible(
+              child: Text(text,
+                  style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: AppColors.butter))),
         ],
       ),
     );

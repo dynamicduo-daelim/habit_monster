@@ -247,9 +247,12 @@ class StudyTimer extends ChangeNotifier {
     pausedAt = null;
     paused = Duration.zero;
     _changed();
+    final resets = _resets;
     _send((r) async {
       serverTimerId = null;
-      serverTimerId = await r.startTimer(habitId);
+      final id = await r.startTimer(habitId);
+      if (resets != _resets) return;
+      serverTimerId = id;
       _save();
     });
   }
@@ -303,6 +306,30 @@ class StudyTimer extends ChangeNotifier {
     return total;
   }
 
+  /// 탈퇴: 재던 것 · 설정 · 기록을 모두 지우고 처음 상태로. 서버 타이머는 탈퇴가 이미 끝냈으므로 알리지 않는다.
+  Future<void> reset() async {
+    _resets++;
+    remote = null;
+    serverTimerId = null;
+    focusMinutes = 25;
+    breakMinutes = 5;
+    free = false;
+    sound = StudySound.rain;
+    friends = [];
+    pickedHabitId = null;
+    habitId = null;
+    startedAt = null;
+    pausedAt = null;
+    paused = Duration.zero;
+    minutes.clear();
+    tomatoes.clear();
+    notifyListeners();
+    await store.clear();
+  }
+
+  /// [reset]한 횟수 — 그 전에 보낸 시작 요청의 늦은 응답을 버리는 데 쓴다.
+  int _resets = 0;
+
   void _changed() {
     notifyListeners();
     _save();
@@ -337,6 +364,7 @@ class StudyTimer extends ChangeNotifier {
 abstract class StudyTimerStore {
   Future<String?> read();
   Future<void> write(String value);
+  Future<void> clear();
 }
 
 class MemoryStudyTimerStore implements StudyTimerStore {
@@ -347,6 +375,9 @@ class MemoryStudyTimerStore implements StudyTimerStore {
 
   @override
   Future<void> write(String v) async => value = v;
+
+  @override
+  Future<void> clear() async => value = null;
 }
 
 class SecureStudyTimerStore implements StudyTimerStore {
@@ -358,6 +389,9 @@ class SecureStudyTimerStore implements StudyTimerStore {
 
   @override
   Future<void> write(String v) => _storage.write(key: _key, value: v);
+
+  @override
+  Future<void> clear() => _storage.delete(key: _key);
 }
 
 /// 앱 전체에서 같은 타이머를 쓴다 (챗봇 탭 · 체크인 미리 채우기).

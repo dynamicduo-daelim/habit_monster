@@ -16,7 +16,10 @@ import '../../core/theme/app_theme.dart';
 /// 지난번에 쓴 수단 위에 말풍선, 아래에 자동 로그인 체크 (기획 2026-10-29-로그인-편의).
 /// 처음 로그인하면 온보딩, 이미 온보딩을 마친 계정이면 바로 홈 ([AuthGate]가 정한다).
 class LoginScreen extends StatefulWidget {
-  const LoginScreen({super.key});
+  const LoginScreen({super.key, this.notice});
+
+  /// 뜨자마자 보여 줄 안내 (탈퇴를 마친 뒤 등).
+  final String? notice;
 
   @override
   State<LoginScreen> createState() => _LoginScreenState();
@@ -30,7 +33,10 @@ class _LoginScreenState extends State<LoginScreen> {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) BgmScope.read(context).play(BgmTrack.intro);
+      if (!mounted) return;
+      BgmScope.read(context).play(BgmTrack.intro);
+      final notice = widget.notice;
+      if (notice != null) _toast(notice, const Duration(seconds: 5));
     });
   }
 
@@ -40,10 +46,10 @@ class _LoginScreenState extends State<LoginScreen> {
     super.dispose();
   }
 
-  void _toast(String text) {
+  void _toast(String text, [Duration show = const Duration(milliseconds: 2200)]) {
     _toastTimer?.cancel();
     setState(() => _toastText = text);
-    _toastTimer = Timer(const Duration(milliseconds: 2200), () {
+    _toastTimer = Timer(show, () {
       if (mounted) setState(() => _toastText = null);
     });
   }

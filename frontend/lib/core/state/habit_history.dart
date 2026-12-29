@@ -10,6 +10,9 @@ abstract class HabitHistoryStore {
   Future<Map<String, Map<String, bool>>> read();
   Future<void> write(Map<String, Map<String, bool>> days);
 
+  /// 탈퇴: 모두 지운다 (계정을 구분하지 않는 기록이라 통째로).
+  Future<void> clear();
+
   /// 그날 기록을 덮어쓰고 최근 [keepDays]일만 남긴다.
   Future<void> remember(String date, Map<String, bool> day, {int keepDays = 14}) async {
     try {
@@ -32,6 +35,8 @@ class MemoryHabitHistory extends HabitHistoryStore {
   Future<void> write(Map<String, Map<String, bool>> days) async => _v
     ..clear()
     ..addAll(days);
+  @override
+  Future<void> clear() async => _v.clear();
 }
 
 /// 기기 저장 (이미 쓰는 flutter_secure_storage — 새 패키지 없음).
@@ -59,4 +64,7 @@ class SecureHabitHistory extends HabitHistoryStore {
       await _s.write(key: _key, value: jsonEncode(days));
     } catch (_) {}
   }
+
+  @override
+  Future<void> clear() => _s.delete(key: _key);
 }

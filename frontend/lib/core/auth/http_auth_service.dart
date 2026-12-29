@@ -144,6 +144,20 @@ class HttpAuthService implements AuthService, TokenSource {
     await store.writeRefresh(json['refreshToken'] as String);
   }
 
+  @override
+  Future<void> withdraw(AuthSession session) async {
+    await _authed('DELETE', '/me', null);
+    // 여기부터는 이미 탈퇴됨 — 뒷정리가 실패해도 탈퇴 실패로 보이면 안 된다.
+    // 서버가 refresh 토큰을 지웠으므로 로그아웃 요청은 따로 보내지 않는다.
+    _accessToken = null;
+    try {
+      await store.clear();
+    } catch (_) {}
+    try {
+      await social.disconnect(session.provider).timeout(const Duration(seconds: 5));
+    } catch (_) {}
+  }
+
   /// 게임 API([ApiClient])도 이 토큰을 쓴다.
   @override
   String? get accessToken => _accessToken;

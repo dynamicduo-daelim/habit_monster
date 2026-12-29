@@ -14,6 +14,9 @@ abstract class SocialLogin {
 
   /// 다음 로그인 때 계정을 다시 고를 수 있게 SDK 쪽 로그인도 끊는다.
   Future<void> signOut(AuthProvider provider);
+
+  /// 탈퇴할 때: 카카오 · 구글 계정과 이 앱의 연결을 끊는다. 실패해도 예외를 내지 않는다 (우리 서버 탈퇴는 이미 끝남).
+  Future<void> disconnect(AuthProvider provider);
 }
 
 class SdkSocialLogin implements SocialLogin {
@@ -74,6 +77,26 @@ class SdkSocialLogin implements SocialLogin {
       throw const AuthException('SOCIAL_FAILED', '구글 로그인에 실패했어요');
     } catch (_) {
       throw const AuthException('SOCIAL_FAILED', '구글 로그인에 실패했어요');
+    }
+  }
+
+  @override
+  Future<void> disconnect(AuthProvider provider) async {
+    if (kIsWeb) return;
+    try {
+      switch (provider) {
+        case AuthProvider.kakao:
+          await UserApi.instance.unlink();
+        case AuthProvider.google:
+          // 안드로이드에선 이번에 앱을 켠 뒤 로그인한 계정만 연결이 끊긴다. 다시 켠 뒤라면 로그아웃만 된다
+          // (google_sign_in_android가 로그인한 계정을 메모리에만 기억한다).
+          await (_googleInit ??= GoogleSignIn.instance.initialize(serverClientId: AppConfig.googleServerClientId));
+          await GoogleSignIn.instance.disconnect();
+        case AuthProvider.email:
+          break;
+      }
+    } catch (_) {
+      await signOut(provider); // 연결을 못 끊었으면 이 휴대폰의 SDK 로그인이라도 지운다
     }
   }
 
