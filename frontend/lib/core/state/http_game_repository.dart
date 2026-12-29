@@ -74,6 +74,7 @@ class HttpGameRepository implements GameRepository, TimerRemote {
   @override
   Future<void> load() async {
     state.serverGifts = true; // 선물함 점은 서버의 hasGift로 (명세 v10)
+    final levels = _loadCategoryExp(); // 아래 요청들과 같이 보낸다
     final r = await Future.wait([
       api.get('/me/status'),
       api.get('/me/today'),
@@ -86,6 +87,7 @@ class HttpGameRepository implements GameRepository, TimerRemote {
       api.get('/dex'),
       for (final c in Catalog.categories) api.get('/dex/categories/${c.id}'),
     ]);
+    final categoryExp = await levels;
     final status = r[0] as Map<String, dynamic>;
     final today = r[1] as Map<String, dynamic>;
     final list = (r[3] as List).cast<Map<String, dynamic>>().where((m) => _knownSpecies(m['imageKey'])).toList();
@@ -114,6 +116,7 @@ class HttpGameRepository implements GameRepository, TimerRemote {
         for (final c in (r[2] as List).cast<Map<String, dynamic>>())
           if (c['opened'] == true) c['code'] as String,
       ])
+      ..categoryPoints.addAll(categoryExp)
       ..applyMonsters(
         [for (final d in details) _monster(d)],
         partnerUid: list.where((m) => m['isPartner'] == true).map((m) => '${m['userMonsterId']}').firstOrNull,
@@ -148,6 +151,20 @@ class HttpGameRepository implements GameRepository, TimerRemote {
     _applyBoard(r[7] as Map<String, dynamic>);
     _businessDate = status['businessDate'] as String;
     state.markLoaded();
+  }
+
+  /// 연 카테고리의 누적 경험치 (#48). 레벨을 주는 조회가 `GET /stats`뿐이라 도감 레벨도 여기서 가져온다.
+  /// 이것만 실패하면 홈은 열어야 하므로 빈 값 — 알고 있던 레벨이 그대로 남는다.
+  Future<Map<String, int>> _loadCategoryExp() async {
+    try {
+      final res = await api.get('/stats') as Map<String, dynamic>;
+      return {
+        for (final c in (res['categories'] as List).cast<Map<String, dynamic>>())
+          if (c['opened'] == true) c['code'] as String: _expTotal(c['level'] as int, c['expInLevel'] as int),
+      };
+    } on ApiException {
+      return const {};
+    }
   }
 
   /// `GET /checkins/today`: 체크인할 습관(탭 순서) · 선택지, 제출 후면 다시 체크까지 반영한 최신 값.

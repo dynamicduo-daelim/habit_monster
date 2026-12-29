@@ -219,6 +219,7 @@ class _ChatScreenState extends State<ChatScreen> {
         if (mounted) MainShell.maybeOf(context)?.setFocusMode(MainShell.chatTab, focusMode);
       });
     }
+    _syncBack();
     final keyboard = widget.keyboardOpen ?? MediaQuery.viewInsetsOf(context).bottom > 0;
     return Stack(
       children: [
@@ -250,7 +251,7 @@ class _ChatScreenState extends State<ChatScreen> {
               if (c.step != ChatStep.explore) _roomHeader(s, c, compact: keyboard),
               Expanded(
                 child: c.step == ChatStep.explore
-                    ? ExploreView(controller: c, bobUp: _bobUp, onNeedBall: _openBallShop)
+                    ? ExploreView(key: _explore, controller: c, bobUp: _bobUp, onNeedBall: _openBallShop)
                     : Column(
                         children: [
                           Expanded(child: ColoredBox(color: AppColors.chatRoomBg, child: _messages(c))),
@@ -286,6 +287,30 @@ class _ChatScreenState extends State<ChatScreen> {
   }
 
   void _openBallShop() => setState(() => _buyingBall = true);
+
+  final _explore = GlobalKey<ExploreViewState>();
+
+  /// 뒤로가기로 닫을 맨 위 창 하나 (#47): 성실볼 사기 → 대화 상대 → 탐색 → 공부 타이머. 대화만 보이면 null.
+  VoidCallback? get _topLayer {
+    if (_buyingBall) return () => setState(() => _buyingBall = false);
+    if (_picking) return () => setState(() => _picking = false);
+    if (_c!.step == ChatStep.explore) return () => _explore.currentState?.back();
+    if (_pane == 1) return () => setState(() => _pane = 0);
+    return null;
+  }
+
+  void _back() => _topLayer?.call();
+
+  /// 닫을 창이 있는지 셸에 알린다 (그리기가 끝난 뒤).
+  bool _hasLayer = false;
+  void _syncBack() {
+    final has = _topLayer != null;
+    if (has == _hasLayer) return;
+    _hasLayer = has;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) MainShell.maybeOf(context)?.setBackHandler(MainShell.chatTab, has ? _back : null);
+    });
+  }
 
   /// 그 자리에서 성실볼을 산다. 산 볼은 바로 성실볼 버튼으로 쓸 수 있다.
   Future<void> _buyBalls(GameState s, int n) async {

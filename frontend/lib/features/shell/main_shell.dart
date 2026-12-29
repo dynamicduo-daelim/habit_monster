@@ -112,6 +112,33 @@ class MainShellState extends State<MainShell> {
     setState(() => on ? _focusMode.add(tab) : _focusMode.remove(tab));
   }
 
+  /// 창이 열려 있는 탭 → 뒤로가기를 누르면 맨 위 창 하나를 닫는 함수 (#47).
+  /// 탭 다섯 개가 늘 떠 있어서 화면마다 막지 않고 여기 한 곳에서 보이는 탭의 것만 부른다.
+  final Map<int, VoidCallback> _backHandlers = {};
+
+  /// [tab]에 닫을 창이 생겼으면 닫는 함수, 다 닫혔으면 null.
+  void setBackHandler(int tab, VoidCallback? handler) {
+    if (_backHandlers[tab] == handler || !mounted) return;
+    setState(() => handler == null ? _backHandlers.remove(tab) : _backHandlers[tab] = handler);
+  }
+
+  void _endTutorial() {
+    setState(() => _tutorial = false);
+    _nextCelebration();
+  }
+
+  void _endSpotlight() {
+    setState(() => _spotlight = null);
+    _nextCelebration();
+  }
+
+  /// 지금 뒤로가기가 할 일 (위에 뜬 안내 → 보이는 탭의 창). 닫을 게 없으면 null = 앱을 나간다.
+  VoidCallback? get _onBack {
+    if (_spotlight != null) return _endSpotlight;
+    if (_tutorial) return _endTutorial;
+    return _backHandlers[_tab];
+  }
+
   /// [tab] 안의 화면이 곡을 바꾸거나(track) 되돌린다(null). 그 탭이 보일 때만 들린다.
   void setMusicOverride(int tab, BgmTrack? track) {
     if (_musicOverrides[tab] == track) return;
@@ -306,31 +333,23 @@ class MainShellState extends State<MainShell> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) _checkUnlocks(s);
     });
-    return Stack(
-      children: [
-        _scaffold(context),
-        if (_tutorial)
-          Positioned.fill(
-            child: TutorialOverlay(
-              steps: _tutorialSteps,
-              guide: _tutorialGuide(s),
-              onDone: () {
-                setState(() => _tutorial = false);
-                _nextCelebration();
-              },
+    // PopScope: 휴대폰 뒤로가기를 가로채는 위젯. canPop이 true일 때만 앱을 나간다.
+    return PopScope(
+      canPop: _onBack == null,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) _onBack?.call();
+      },
+      child: Stack(
+        children: [
+          _scaffold(context),
+          if (_tutorial)
+            Positioned.fill(
+              child: TutorialOverlay(steps: _tutorialSteps, guide: _tutorialGuide(s), onDone: _endTutorial),
             ),
-          ),
-        if (_spotlight != null)
-          Positioned.fill(
-            child: TutorialOverlay(
-              steps: _spotlight!,
-              onDone: () {
-                setState(() => _spotlight = null);
-                _nextCelebration();
-              },
-            ),
-          ),
-      ],
+          if (_spotlight != null)
+            Positioned.fill(child: TutorialOverlay(steps: _spotlight!, onDone: _endSpotlight)),
+        ],
+      ),
     );
   }
 

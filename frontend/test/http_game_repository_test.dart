@@ -596,6 +596,38 @@ void main() {
     });
   });
 
+  group('도감 카테고리 레벨 (#48): 앱을 다시 켜도 서버 레벨', () {
+    Map<String, Object> stats(List<Map<String, Object?>> categories) => {
+          'attendance': {'currentStreak': 0, 'longestStreak': 0, 'last14Days': <Object>[]},
+          'sincerity': {'last7Days': <Object>[], 'averageRate': null},
+          'categories': categories,
+        };
+
+    test('load()가 연 카테고리의 레벨 · 경험치를 채운다', () async {
+      final s = GameState.empty();
+      final routes = _server()
+        ..['GET /stats'] = stats([
+          {'code': 'ex', 'name': '운동', 'opened': true, 'level': 3, 'maxLevel': 20, 'expInLevel': 5, 'expRequired': 30},
+          {'code': 'st', 'name': '공부', 'opened': true, 'level': 20, 'maxLevel': 20, 'expInLevel': 0, 'expRequired': null},
+          {'code': 'md', 'name': '명상', 'opened': false},
+        ]);
+      await repo(s, routes).load();
+      expect((s.categoryLevel('ex').level, s.categoryLevel('ex').current), (3, 5));
+      expect(s.categoryLevel('st').isMax, isTrue);
+      expect(s.categoryLevel('md').level, 1);
+      expect(s.discoveredSpecies, contains('monkey')); // 도감 응답과 섞이지 않는다
+    });
+
+    test('통계만 실패하면 홈은 그대로 열리고, 알던 레벨을 지우지 않는다', () async {
+      final s = GameState.empty()..categoryPoints['ex'] = 35;
+      final routes = _server()
+        ..['GET /stats'] = _json({'code': 'INTERNAL_ERROR', 'message': '오류'}, 500);
+      await repo(s, routes).load();
+      expect(s.loaded, isTrue);
+      expect(s.categoryLevel('ex').level, 3);
+    });
+  });
+
   test('통계 (4-4): 서버 값 그대로, 최대 레벨 필요량 null → 0, 잠긴 카테고리는 빠짐', () async {
     final s = GameState.empty();
     final routes = _server()
